@@ -36,6 +36,7 @@ export type WorkMasterData = {
 export type TaskDropdown = {
     Task_Id: number | null;
     Task_Name: string;
+    Task_Type_Id?: number | null;
 };
 
 export type EmployeeDropdown = {

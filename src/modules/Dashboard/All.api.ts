@@ -607,16 +607,36 @@ export const getDashboardProjectSchedules = async (
     projectSchedulesPromise = getprojectschedule(
         1, 1000, "Sch_Id", "DESC", undefined, undefined, undefined, taskTypeMapSource, forceRefresh
     )
-        .then(res => {
+        .then(async res => {
+            const rows = res?.data ?? [];
+            const needsTaskDetails = rows.some(row => row.ticketId && (!row.taskName || !row.taskTypeId));
+            const tasks = needsTaskDetails && generation === cacheGeneration ? await getTaskDropdown() : [];
+            const tasksById = new Map(tasks.map(task => [Number(task.Task_Id), task]));
+            const taskTypes = needsTaskDetails ? await taskTypeMapSource : undefined;
+            const dashboardSchedules = res && {
+                ...res,
+                data: rows.map(row => {
+                    if (!row.ticketId) return row;
+                    const task = tasksById.get(Number(row.taskId));
+                    const taskTypeId = row.taskTypeId || Number(task?.Task_Type_Id) || 0;
+                    return {
+                        ...row,
+                        schDate: row.schStartDate || row.schFirstStartDate || row.taskDates?.[0]?.taskWorkDate || row.schDate,
+                        taskName: row.taskName || task?.Task_Name,
+                        taskTypeId,
+                        taskType: taskTypes?.[taskTypeId] || row.taskType,
+                    };
+                }),
+            };
             if (generation === cacheGeneration) {
-                if (res && Array.isArray(res.data) && res.data.length > 0) {
-                    projectSchedulesCache = res;
-                    writeDashboardSessionSlice("projectSchedules", res.data);
+                if (dashboardSchedules?.data.length) {
+                    projectSchedulesCache = dashboardSchedules;
+                    writeDashboardSessionSlice("projectSchedules", dashboardSchedules.data);
                 } else {
                     projectSchedulesPromise = null;
                 }
             }
-            return res || { data: [] };
+            return dashboardSchedules || { data: [] };
         })
         .catch(() => {
             if (generation === cacheGeneration) projectSchedulesPromise = null;

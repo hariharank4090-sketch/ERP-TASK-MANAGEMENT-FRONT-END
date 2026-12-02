@@ -713,7 +713,8 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       Entry_By: 1, 
       Project_Id: 0, 
       Task_Type_Id: 0,
-      Sch_Type: undefined  // User will select manually
+      Sch_Type: undefined,  // User will select manually
+      Ticket_Id: null
     });
     setSelectedId(null); 
     setDialogType("create"); 
@@ -751,15 +752,42 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       if (latest.taskEndTime) latestEndTime = latest.taskEndTime;
     }
 
+    // Preserve existing Ticket_Id from row or Sch_No match
+    const rawTicketId =
+      row.Ticket_Id ??
+      row.ticketId ??
+      (row as any).Ticket_Id ??
+      (row as any).ticket_id ??
+      (row as any).Schedule_Ticket_Id;
+    let existingTicketId: number | null = null;
+    if (
+      rawTicketId !== null &&
+      rawTicketId !== undefined &&
+      String(rawTicketId).trim() !== "" &&
+      String(rawTicketId).trim().toLowerCase() !== "null" &&
+      String(rawTicketId).trim().toLowerCase() !== "undefined" &&
+      !isNaN(Number(rawTicketId)) &&
+      Number(rawTicketId) > 0
+    ) {
+      existingTicketId = Number(rawTicketId);
+    } else {
+      const schNoStr = String(row.schNo || "").trim();
+      const tckMatch = schNoStr.match(/TCK-0*(\d+)/i);
+      if (tckMatch?.[1]) {
+        existingTicketId = Number(tckMatch[1]);
+      }
+    }
+
+    const parsedSchType = (row.schType === 1 || row.schType === 2) ? row.schType : (Number(row.schPlanId) === 5 ? 1 : 2);
     setScheduleObj({
       Sch_No:              row.schNo,
-      Sch_Date:            new Date(row.schDate),
+      Sch_Date:            row.schDate ? new Date(row.schDate) : new Date(),
       Task_Id:             Number(row.taskId),
       Task_Type_Id:        Number(row.taskTypeId),
       Sch_Type_Id:         row.schTypeId || 0,
       Sch_Plan_Id:         Number(row.schPlanId),
-      Sch_Start_Date:      new Date(row.schStartDate),
-      Sch_End_Date:        new Date(row.schEndDate),
+      Sch_Start_Date:      row.schStartDate ? new Date(row.schStartDate) : new Date(),
+      Sch_End_Date:        row.schEndDate ? new Date(row.schEndDate) : new Date(),
       Task_Sch_Timer_Based: row.taskSchTimerBased === 1,
       Sch_Est_Start_Time:  latestStartTime,
       Sch_Est_End_Time:    latestEndTime,
@@ -767,9 +795,10 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       Sch_Status:          Number(row.schStatus),
       Entry_By:            1,
       Project_Id:          Number(row.Project_Id),
-      Sch_Type:            row.schType, // Preserve the schType value from API
+      Sch_Type:            parsedSchType, // Ensure Sch_Type is 1 or 2
       Sch_First_Start_Date: (row.schFirstStartDate || (row as any).Sch_First_Start_Date) && toYMD(row.schFirstStartDate || (row as any).Sch_First_Start_Date) ? new Date(toYMD(row.schFirstStartDate || (row as any).Sch_First_Start_Date) + "T00:00:00") : null,
       Sch_First_End_Date:   (row.schFirstEndDate || (row as any).Sch_First_End_Date) && toYMD(row.schFirstEndDate || (row as any).Sch_First_End_Date) ? new Date(toYMD(row.schFirstEndDate || (row as any).Sch_First_End_Date) + "T00:00:00") : null,
+      Ticket_Id:           existingTicketId,
       planDetails: row.planDetails?.[0]
         ? { Plan_Month: row.planDetails[0].planMonth ? Number(row.planDetails[0].planMonth) : null,
             Plan_Day:   row.planDetails[0].planDay   ? Number(row.planDetails[0].planDay)   : null }
@@ -813,6 +842,7 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       taskSchDuration: row.taskSchDuration || 0,
       taskDates,
       schType: row.schType, // Include schType for correction
+      Ticket_Id: row.Ticket_Id ?? row.ticketId ?? null,
     };
 
     console.log("scheduleDataForAssign:", scheduleDataForAssign);
@@ -834,10 +864,11 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
   const handleDeleteSchedule = (id: number) => { setSelectedId(id); setDialogType("delete"); };
 
   const saveSchedule = async (isExtension?: boolean) => {
-    // Validate Sch_Type is selected (One-Time or Repetitive)
+    // Ensure Sch_Type is valid (One-Time = 1 or Repetitive = 2)
     if (!scheduleObj.Sch_Type || (scheduleObj.Sch_Type !== 1 && scheduleObj.Sch_Type !== 2)) {
-      toast.warn("Please select Schedule Type (One-Time or Repetitive)");
-      return;
+      const fallbackType = Number(scheduleObj.Sch_Plan_Id) === 5 ? 1 : 2;
+      scheduleObj.Sch_Type = fallbackType;
+      setScheduleObj(prev => ({ ...prev, Sch_Type: fallbackType }));
     }
     
     if (!scheduleObj.Sch_No || !scheduleObj.Task_Id || !scheduleObj.Task_Type_Id ||
@@ -852,6 +883,33 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
 
     let success = false;
     if (selectedId && dialogType === "edit") {
+      const currentRow = schedules.find(s => s.schId === selectedId);
+      const rawRowTicketId =
+        scheduleObj.Ticket_Id ??
+        currentRow?.Ticket_Id ??
+        currentRow?.ticketId ??
+        (currentRow as any)?.Ticket_Id ??
+        (currentRow as any)?.ticket_id ??
+        (currentRow as any)?.Schedule_Ticket_Id;
+      let finalTicketId: number | null = null;
+      if (
+        rawRowTicketId !== null &&
+        rawRowTicketId !== undefined &&
+        String(rawRowTicketId).trim() !== "" &&
+        String(rawRowTicketId).trim().toLowerCase() !== "null" &&
+        String(rawRowTicketId).trim().toLowerCase() !== "undefined" &&
+        !isNaN(Number(rawRowTicketId)) &&
+        Number(rawRowTicketId) > 0
+      ) {
+        finalTicketId = Number(rawRowTicketId);
+      } else {
+        const schNoStr = String(scheduleObj.Sch_No || currentRow?.schNo || "").trim();
+        const m = schNoStr.match(/TCK-0*(\d+)/i);
+        if (m?.[1]) {
+          finalTicketId = Number(m[1]);
+        }
+      }
+
       const updateData: projectscheduleUpdateInput = {
         schId:               selectedId,
         Sch_No:              scheduleObj.Sch_No,
@@ -871,6 +929,7 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
         Sch_Status:          Number(scheduleObj.Sch_Status),
         Update_By:           1,
         Sch_Type:            scheduleObj.Sch_Type, // Send the user selected value
+        Ticket_Id:           finalTicketId,
         planDetails:         scheduleObj.planDetails,
         selectedDays:        scheduleObj.selectedDays?.map(d => Number(d)),
         specificDates:       scheduleObj.specificDates || [],
@@ -881,7 +940,8 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       success = await createprojectschedule({ 
         ...scheduleObj, 
         specificDates: scheduleObj.specificDates || [],
-        Sch_Type: scheduleObj.Sch_Type // Send the user selected value
+        Sch_Type: scheduleObj.Sch_Type, // Send the user selected value
+        Ticket_Id: null
       });
     }
     if (success) { closeAllDialogs(); fetchSchedulesList(true); }
@@ -937,14 +997,27 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       filtered = filtered.filter(item => numEq(item.schStatus, appliedStatus));
     }
 
-    if (!searchTerm.trim()) return filtered;
     const term = searchTerm.toLowerCase();
-    return filtered.filter(item =>
-      item.schNo?.toLowerCase().includes(term)       ||
-      item.taskName?.toLowerCase().includes(term)    ||
-      item.taskType?.toLowerCase().includes(term)    ||
-      item.projectName?.toLowerCase().includes(term)
-    );
+    if (term.trim()) {
+      filtered = filtered.filter(item =>
+        item.schNo?.toLowerCase().includes(term)       ||
+        item.taskName?.toLowerCase().includes(term)    ||
+        item.taskType?.toLowerCase().includes(term)    ||
+        item.projectName?.toLowerCase().includes(term)
+      );
+    }
+
+    const displayedTickets = new Set<number>();
+    return filtered.filter(item => {
+      const rawTicketId = Number(item.Ticket_Id ?? item.ticketId);
+      const ticketId = rawTicketId > 0
+        ? rawTicketId
+        : Number(item.schNo?.match(/TCK-0*(\d+)/i)?.[1]);
+      if (!Number.isSafeInteger(ticketId) || ticketId <= 0) return true;
+      if (displayedTickets.has(ticketId)) return false;
+      displayedTickets.add(ticketId);
+      return true;
+    });
   }, [searchTerm, schedules, projectsList, appliedProjectId, appliedTaskTypeId, appliedTaskId, appliedSchType, appliedPlanType, appliedStatus]);
 
   const formatTimeTo12Hour = (timeString: string) => {

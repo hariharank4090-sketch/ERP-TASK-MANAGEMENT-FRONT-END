@@ -27,6 +27,7 @@
     "@mui/lab": "^7.0.1-beta.20",
     "@mui/material": "^7.3.9",
     "@mui/x-date-pickers": "^8.27.0",
+    "@openai/codex": "^0.172.0",
     "axios": "^1.13.2",
     "baseline-browser-mapping": "^2.9.11",
     "crypto-js": "^4.2.0",

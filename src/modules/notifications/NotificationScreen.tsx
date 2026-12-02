@@ -27,6 +27,7 @@ import {
   MenuItem,
 } from "@mui/material";
 import TicketDetailsDialog from "./TicketDetailsDialog";
+import { resolveTicketEmployee } from "./resolveTicketEmployee";
 import ImagePreviewDialog, { isAudioUrl, isDocumentUrl, isVideoUrl, resolveMediaUrl } from "../../Components/imagePreview";
 import { useAuth } from "../../auth/authContext";
 import { fetchLink } from "../../Components/customFetch";
@@ -46,7 +47,6 @@ import {
   isTicketAuthorizedForCompany,
   getAssignedUserIds,
   getUserCandidateIds,
-  isMultiEmployeeTicket,
   isDefaultAdminResponder,
   isUserInTicketTargetCompany,
 } from "./ticketNotificationHelpers";
@@ -61,6 +61,7 @@ interface NotificationItem {
   time: string;
   category: "task" | "status" | "alert" | "info";
   isRead: boolean;
+  hasAssignedTask?: boolean;
   important?: boolean;
   ticketCode?: string;
   subject?: string;
@@ -84,6 +85,8 @@ interface NotificationItem {
   rawEstSchEndDate?: string;
   involvedUserName?: string;
   confirmUserId?: string;
+  confirmLocalUserId?: number | null;
+  confirmUserName?: string;
   confirmEmpId?: number | null;
 }
 
@@ -148,12 +151,12 @@ const NotificationScreen: React.FC = () => {
   const [selectedTicket, setSelectedTicket] = useState<NotificationItem | null>(null);
   const [detailsOpen, setDetailsOpen] = useState<boolean>(false);
   const [usersList, setUsersList] = useState<
-    { UserId: number; Name: string; UserTypeId?: number | null; candidateIds: string[] }[]
+    { UserId: number; localUserId?: number | null; empId?: number | null; Name: string; UserTypeId?: number | null; candidateIds: string[] }[]
   >([]);
   const [selectedUserId, setSelectedUserId] = useState<string>("self");
   const [selectedPriority, setSelectedPriority] = useState<string>("all");
   const usersListRef = useRef<
-    { UserId: number; Name: string; UserTypeId?: number | null; candidateIds: string[] }[]
+    { UserId: number; localUserId?: number | null; empId?: number | null; Name: string; UserTypeId?: number | null; candidateIds: string[] }[]
   >([]);
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -269,12 +272,9 @@ const NotificationScreen: React.FC = () => {
         parseData?.User_Type_Id
       );
 
-      const localUserId =
-        user?.Local_User_ID ??
-        (user as any)?.localUserId ??
-        parseData?.Local_User_ID ??
-        parseData?.localUserId ??
-        userParam;
+      const employeeLookupUserId = selectedUserId === "self"
+        ? user?.Global_User_ID ?? parseData?.Global_User_ID ?? userParam
+        : selectedUserId;
 
       if (isCompanyAdmin && usersListRef.current.length === 0) {
         try {
@@ -344,6 +344,36 @@ const NotificationScreen: React.FC = () => {
               addCandidate(u.Employee_Id);
 
               const userNameLower = userName.trim().toLowerCase();
+              const rawLocalId = u.Local_User_ID ?? u.UserId ?? u.User_Id ?? u.user_id ?? u.id ?? u.Id;
+              const localUserIdNum =
+                rawLocalId !== undefined && rawLocalId !== null && !Number.isNaN(Number(rawLocalId)) && Number(rawLocalId) > 0
+                  ? Number(rawLocalId)
+                  : null;
+              const rawGlobalId = u.Global_User_Id ?? u.Global_User_ID ?? u.GlobalUserID;
+              const globalUserIdNum =
+                rawGlobalId !== undefined && rawGlobalId !== null && !Number.isNaN(Number(rawGlobalId)) && Number(rawGlobalId) > 0
+                  ? Number(rawGlobalId)
+                  : null;
+
+              const findUniqueEmpId = (predicate: (emp: any) => boolean): number | null => {
+                const matches = empRows.filter((emp: any) => emp && predicate(emp));
+                if (matches.length !== 1) return null;
+                const eId = Number(matches[0]?.Emp_Id ?? matches[0]?.emp_id);
+                return Number.isSafeInteger(eId) && eId > 0 ? eId : null;
+              };
+
+              const matchedEmpId =
+                (localUserIdNum
+                  ? findUniqueEmpId((emp) => String(emp.User_Mgt_Id ?? emp.user_mgt_id ?? "").trim() === String(localUserIdNum))
+                  : null) ??
+                (globalUserIdNum
+                  ? findUniqueEmpId((emp) => String(emp.User_Mgt_Id ?? emp.user_mgt_id ?? "").trim() === String(globalUserIdNum))
+                  : null) ??
+                (u.Emp_Id && Number(u.Emp_Id) > 0 ? Number(u.Emp_Id) : null) ??
+                (userNameLower
+                  ? findUniqueEmpId((emp) => String(emp.Emp_Name ?? emp.emp_name ?? "").trim().toLowerCase() === userNameLower)
+                  : null);
+
               for (const emp of empRows) {
                 if (!emp) continue;
                 const empUserMgt =
@@ -360,6 +390,8 @@ const NotificationScreen: React.FC = () => {
 
               return {
                 UserId: Number(primaryId),
+                localUserId: localUserIdNum,
+                empId: matchedEmpId,
                 Name: userName,
                 UserTypeId:
                   rawType !== undefined && rawType !== null && !Number.isNaN(Number(rawType))
@@ -458,10 +490,27 @@ const NotificationScreen: React.FC = () => {
 
       if (requestId !== latestRequest.current) return;
 
+      const selfUserObjForLookup =
+        selectedUserId === "self"
+          ? usersListRef.current.find(
+              (u) => String(u.UserId) === String(userParam) || u.candidateIds.includes(String(userParam))
+            )
+          : null;
+      const targetUserObjForLookup =
+        isCompanyAdmin && selectedUserId !== "self" ? selectedUserObj : selfUserObjForLookup;
+      const targetLocalUserId =
+        selectedUserId === "self"
+          ? (user?.Local_User_ID ?? parseData?.Local_User_ID ?? selfUserObjForLookup?.localUserId ?? null)
+          : (selectedUserObj?.localUserId ?? null);
+      const targetUserName =
+        selectedUserId === "self"
+          ? String(user?.Name || user?.name || parseData?.Name || selfUserObjForLookup?.Name || "").trim() || null
+          : (selectedUserObj?.Name || null);
+
       const scheduledTicketIds = new Set<string>();
       const ticketToSchIds = new Map<string, Set<string>>();
       const scheduleToEmpIds = new Map<string, Set<string>>();
-      let currentEmpId: number | null = null;
+      let targetEmpId: number | null = targetUserObjForLookup?.empId ?? null;
       try {
         const [scheduleRes, scheduleEmpRes, empMappingRes] = await Promise.allSettled([
           fetchLink({
@@ -478,24 +527,20 @@ const NotificationScreen: React.FC = () => {
             headers: { Db: compParam },
             bypassCache: true,
           }),
-          localUserId && (!isCompanyAdmin || selectedUserId === "self")
-            ? fetchLink({
-                address: `masters/ticketTasks/getEmpId/${localUserId}`,
-                method: "GET",
-                autoHeaders: true,
-                headers: { Db: compParam },
-              })
-            : Promise.resolve(null),
+          targetEmpId
+            ? Promise.resolve(targetEmpId)
+            : employeeLookupUserId
+              ? resolveTicketEmployee(
+                  employeeLookupUserId,
+                  targetLocalUserId,
+                  compParam,
+                  targetUserName,
+                )
+              : Promise.resolve(null),
         ]);
 
-        if (empMappingRes.status === "fulfilled" && empMappingRes.value) {
-          const empData = (empMappingRes.value as any).data ?? empMappingRes.value;
-          const mapped = Array.isArray(empData)
-            ? (empData[0]?.Emp_Id ?? empData[0]?.emp_id)
-            : (empData?.Emp_Id ?? empData?.emp_id);
-          if (mapped && !Number.isNaN(Number(mapped)) && Number(mapped) > 0) {
-            currentEmpId = Number(mapped);
-          }
+        if (empMappingRes.status === "fulfilled") {
+          targetEmpId = empMappingRes.value;
         }
 
         const extractRows = (res: PromiseSettledResult<any>): any[] => {
@@ -551,6 +596,7 @@ const NotificationScreen: React.FC = () => {
         // Ignore schedule mapping lookup errors
       }
 
+      const currentEmpId = selectedUserId === "self" ? targetEmpId : null;
       const activeCandidateIds = new Set<string>();
       if (isCompanyAdmin && selectedUserId !== "self") {
         activeCandidateIds.add(String(selectedUserId).trim());
@@ -564,84 +610,15 @@ const NotificationScreen: React.FC = () => {
         selfUserObj?.candidateIds.forEach((id) => activeCandidateIds.add(String(id).trim()));
       }
 
-      const targetUserForAck =
-        isCompanyAdmin && selectedUserId !== "self"
-          ? { UserId: selectedUserId, candidateIds: Array.from(activeCandidateIds) }
-          : user;
-      const targetUserFallbackId =
-        isCompanyAdmin && selectedUserId !== "self" ? String(selectedUserId) : userParam;
-
-      const resolveTicketReadState = (
-        ticket: any,
-        cleanId: string,
-        cleanMappedTicketId: string,
-        cleanUniqueId: string,
-        statusLower: string
-      ): boolean => {
-        if ((cleanId && readIds.has(cleanId)) || (cleanUniqueId && readIds.has(cleanUniqueId))) {
-          return true;
-        }
-
-        const schIds = new Set<string>();
-        if (cleanId && ticketToSchIds.has(cleanId)) {
-          ticketToSchIds.get(cleanId)!.forEach((id) => schIds.add(id));
-        }
-        if (cleanMappedTicketId && ticketToSchIds.has(cleanMappedTicketId)) {
-          ticketToSchIds.get(cleanMappedTicketId)!.forEach((id) => schIds.add(id));
-        }
-        if (ticket.T_Sch_Id && !Number.isNaN(Number(ticket.T_Sch_Id)) && Number(ticket.T_Sch_Id) > 0) {
-          schIds.add(String(ticket.T_Sch_Id).trim());
-        }
-
-        let hasAnyEmpMappingForTicket = false;
-        let isScheduledForTargetUser = false;
-        let hasScheduleForOtherEmployee = false;
-
-        for (const sId of schIds) {
-          const empSet = scheduleToEmpIds.get(sId);
-          if (empSet && empSet.size > 0) {
-            hasAnyEmpMappingForTicket = true;
-            let matchedTarget = false;
-            for (const cId of activeCandidateIds) {
-              if (empSet.has(cId)) {
-                matchedTarget = true;
-                break;
-              }
-            }
-            if (matchedTarget) {
-              isScheduledForTargetUser = true;
-            } else {
-              hasScheduleForOtherEmployee = true;
-            }
-          }
-        }
-
-        const multiEmployee =
-          isMultiEmployeeTicket(ticket) || schIds.size > 1 || hasScheduleForOtherEmployee;
-
-        if (!hasAnyEmpMappingForTicket) {
-          if (
-            !multiEmployee &&
-            ((cleanId && scheduledTicketIds.has(cleanId)) ||
-              (cleanMappedTicketId && scheduledTicketIds.has(cleanMappedTicketId)))
-          ) {
-            isScheduledForTargetUser = true;
-          }
-        }
-
-        if (isScheduledForTargetUser) {
-          return true;
-        }
-
-        if (hasUserAcknowledgedTicket(ticket, targetUserForAck, targetUserFallbackId, multiEmployee)) {
-          return true;
-        }
-
-        if (!multiEmployee && SCHEDULED_OR_IN_PROGRESS_STATUSES.includes(statusLower)) {
-          return true;
-        }
-
-        return false;
+      const hasAssignedTask = (ticketId: string, mappedTicketId: string) => {
+        const scheduleIds = new Set([
+          ...(ticketToSchIds.get(ticketId) ?? []),
+          ...(ticketToSchIds.get(mappedTicketId) ?? []),
+        ]);
+        return [...scheduleIds].some((id) => {
+          const assignedEmployees = scheduleToEmpIds.get(id);
+          return targetEmpId !== null && assignedEmployees?.has(String(targetEmpId));
+        });
       };
 
       const mergeTicketRows = (rows: any[], preferTargetUserRow = false): any[] => {
@@ -856,14 +833,8 @@ const NotificationScreen: React.FC = () => {
           const cleanId = cleanNotificationId(rawId);
           const cleanMappedTicketId = cleanNotificationId(ticket.Ticket_Id);
           const cleanUniqueId = cleanNotificationId(uniqueKey);
-          const statusLower = String(ticket.Status || ticket.status || "").trim().toLowerCase();
-          const isRead = resolveTicketReadState(
-            ticket,
-            cleanId,
-            cleanMappedTicketId,
-            cleanUniqueId,
-            statusLower
-          );
+          const assignedTask = hasAssignedTask(cleanId, cleanMappedTicketId);
+          const isRead = assignedTask || readIds.has(cleanId) || readIds.has(cleanUniqueId);
 
           const priorityLower = String(ticket.Priority || ticket.ReqPriority || "").toLowerCase();
           const category: NotificationItem["category"] =
@@ -889,6 +860,7 @@ const NotificationScreen: React.FC = () => {
             time: getRelativeTime(ticket.Created_At || ticket.createdAt),
             category,
             isRead,
+            hasAssignedTask: assignedTask,
             important: priorityLower === "high" || priorityLower === "critical" || priorityLower === "emergency",
             ticketCode: `TCK-${String(ticket.Id || ticket.id || ticket.TicketId || "").replace(/\D/g, "").padStart(4, "0")}`,
             subject: ticket.Subject || ticket.subject || "N/A",
@@ -912,7 +884,9 @@ const NotificationScreen: React.FC = () => {
             rawEstSchEndDate: ticket.Est_Sch_End_Date || undefined,
             involvedUserName: resolveInvolvedUserName(ticket),
             confirmUserId: selectedUserId !== "self" ? String(selectedUserId) : userParam,
-            confirmEmpId: selectedUserId !== "self" ? null : currentEmpId,
+            confirmLocalUserId: targetLocalUserId,
+            confirmUserName: targetUserName || undefined,
+            confirmEmpId: targetEmpId,
           };
         });
 
@@ -978,14 +952,8 @@ const NotificationScreen: React.FC = () => {
           const cleanId = cleanNotificationId(rawId);
           const cleanMappedTicketId = cleanNotificationId(ticket.Ticket_Id);
           const cleanUniqueId = cleanNotificationId(uniqueKey);
-          const statusLower = String(ticket.Status || ticket.status || "").trim().toLowerCase();
-          const isRead = resolveTicketReadState(
-            ticket,
-            cleanId,
-            cleanMappedTicketId,
-            cleanUniqueId,
-            statusLower
-          );
+          const assignedTask = hasAssignedTask(cleanId, cleanMappedTicketId);
+          const isRead = assignedTask || readIds.has(cleanId) || readIds.has(cleanUniqueId);
 
           const priorityLower = String(ticket.Priority || ticket.ReqPriority || "").toLowerCase();
           const category: NotificationItem["category"] =
@@ -1011,6 +979,7 @@ const NotificationScreen: React.FC = () => {
             time: getRelativeTime(ticket.Created_At || ticket.createdAt),
             category,
             isRead,
+            hasAssignedTask: assignedTask,
             important: priorityLower === "high" || priorityLower === "critical" || priorityLower === "emergency",
             ticketCode: `TCK-${String(ticket.Id || ticket.id || ticket.TicketId || "").replace(/\D/g, "").padStart(4, "0")}`,
             subject: ticket.Subject || ticket.subject || "N/A",
@@ -1034,6 +1003,8 @@ const NotificationScreen: React.FC = () => {
             rawEstSchEndDate: ticket.Est_Sch_End_Date || undefined,
             involvedUserName: resolveInvolvedUserName(ticket),
             confirmUserId: userParam,
+            confirmLocalUserId: targetLocalUserId,
+            confirmUserName: targetUserName || undefined,
             confirmEmpId: currentEmpId,
           };
         });
@@ -1520,7 +1491,7 @@ const NotificationScreen: React.FC = () => {
             setNotifications((prev) =>
               prev.map((notif) =>
                 notif.id === targetId || String(notif.ticketId || notif.id) === targetTicketId
-                  ? { ...notif, isRead: true, status: "in progress" }
+                  ? { ...notif, isRead: true, hasAssignedTask: true, status: "in progress" }
                   : notif
               )
             );
@@ -1531,13 +1502,6 @@ const NotificationScreen: React.FC = () => {
               if (isCompanyAdmin && selectedUserId !== "self") {
                 markNotificationsAsRead([targetId, targetTicketId], compId, selectedUserId);
               }
-              try {
-                await fetchLink({
-                  address: "notifications/read",
-                  method: "POST",
-                  bodyData: { notificationId: targetId, userId },
-                }).catch(() => {});
-              } catch {}
               window.dispatchEvent(new Event("notification-update"));
               window.dispatchEvent(new Event("notifications_updated"));
             }

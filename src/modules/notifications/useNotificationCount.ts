@@ -6,11 +6,9 @@ import { cleanNotificationId, getReadNotificationIds } from "./notificationStora
 import {
   isUserAdminOrDev,
   isTicketAssignedToUser,
-  hasUserAcknowledgedTicket,
   isTicketAuthorizedForCompany,
   getAssignedUserIds,
   getUserCandidateIds,
-  isMultiEmployeeTicket,
 } from "./ticketNotificationHelpers";
 
 export const useNotificationCount = (): number => {
@@ -172,12 +170,7 @@ export const useNotificationCount = (): number => {
       if (signal?.aborted || requestId !== latestRequest.current) return;
 
       const readIds = getReadNotificationIds(compParam, userParam);
-      const localUserId =
-        user?.Local_User_ID ??
-        (user as any)?.localUserId ??
-        parseData?.Local_User_ID ??
-        parseData?.localUserId ??
-        userParam;
+      const employeeLookupUserId = user?.Global_User_ID ?? parseData?.Global_User_ID ?? userParam;
 
       const ticketToSchIds = new Map<string, Set<string>>();
       const scheduleToEmpIds = new Map<string, Set<string>>();
@@ -198,9 +191,9 @@ export const useNotificationCount = (): number => {
             headers: { Db: compParam },
             others: { signal } as any,
           }),
-          !isCompanyAdmin && localUserId
+          !isCompanyAdmin && employeeLookupUserId
             ? fetchLink({
-                address: `masters/ticketTasks/getEmpId/${localUserId}`,
+                address: `masters/ticketTasks/getEmpId/${employeeLookupUserId}`,
                 method: "GET",
                 autoHeaders: true,
                 headers: { Db: compParam },
@@ -335,29 +328,22 @@ export const useNotificationCount = (): number => {
             Boolean(currentEmpId && assignedEmpIds.includes(currentEmpId));
           if (!isAssigned) return false;
 
-          const schIds = cleanId ? ticketToSchIds.get(cleanId) : undefined;
-          let isScheduledForMe = false;
-          if (schIds && schIds.size > 0) {
-            for (const sId of schIds) {
-              const emps = scheduleToEmpIds.get(sId);
-              if (emps && Array.from(selfCandidateIds).some((c) => emps.has(c))) {
-                isScheduledForMe = true;
-                break;
-              }
-            }
+          const scheduleIds = new Set([
+            ...(ticketToSchIds.get(cleanId) ?? []),
+            ...(ticketToSchIds.get(cleanNotificationId(ticket.Ticket_Id)) ?? []),
+          ]);
+          if (currentEmpId && [...scheduleIds].some((id) => scheduleToEmpIds.get(id)?.has(String(currentEmpId)))) {
+            return false;
           }
-          if (isScheduledForMe) return false;
 
-          const multiEmployee = isMultiEmployeeTicket(ticket) || Boolean(schIds && schIds.size > 1);
           const isStaffDirectlyAssigned = assignedEmpIds.length > 0;
-          const validStatus = multiEmployee
-            ? ["new", "open", "assigned", "1", "2", "in progress", "inprocess", "in process", "inprogress"].includes(status)
-            : ["new", "open", "assigned", "1", "2"].includes(status);
+          const validStatus = [
+            "new", "open", "assigned", "1", "2", "in progress", "inprocess", "in process", "inprogress", "scheduled",
+          ].includes(status);
 
           return (
             !status.includes("change request") &&
             (isStaffDirectlyAssigned || Boolean(ticket.Admin_Acknowledged_At)) &&
-            !hasUserAcknowledgedTicket(ticket, user, userParam, multiEmployee) &&
             validStatus
           );
         });

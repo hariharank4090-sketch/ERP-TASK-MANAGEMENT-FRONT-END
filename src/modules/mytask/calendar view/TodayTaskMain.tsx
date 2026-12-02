@@ -245,12 +245,15 @@ const removeDuplicates = <
         (item as any).Sch_Date ||
         (item as any).Schedule_Sch_Start_Date
       );
-      const schId = String(item.Sch_Id ?? "").trim();
-      const sTime = String((item as any).Sch_Time || (item as any).Sch_Est_Start_Time || "").trim();
-      const eTime = String((item as any).EN_Time || (item as any).Sch_Est_End_Time || "").trim();
-      key = schId
-        ? `${item.Emp_Id ?? ""}_${item.Task_Id ?? ""}_${schId}_${assignDate}_${sTime}_${eTime}`
-        : ((item as any).Id || `${item.Emp_Id ?? ""}_${item.Task_Id ?? ""}_${assignDate}_${sTime}_${eTime}`);
+      const empId = String(item.Emp_Id ?? (item as any).emp_id ?? "").trim();
+      const taskId = String(item.Task_Id ?? (item as any).task_id ?? "").trim();
+      const schId = String(item.Sch_Id ?? (item as any).sch_id ?? "").trim();
+      key = schId && schId !== "0" && schId !== "null"
+        ? `${empId}_${taskId}_${schId}_${assignDate}`
+        : `${empId}_${taskId}_${assignDate}`;
+      if (!empId && !taskId && !schId) {
+        key = (item as any).Id || String(i);
+      }
     } else {
       const workDate = getDateOnly((item as any).Work_Dt || (item as any).workDate || (item as any).Work_Date);
       const wId = (item as any).Work_Id;
@@ -380,14 +383,20 @@ const getExecutedBadge = (
 /* ================================================================
    ASSIGNED TASK ROW KEY HELPER
 ================================================================ */
-const getAssignedTaskKey = (task: AssignedTask): string =>
-  task.Id ||
-  `${task.Task_Id}_${task.Emp_Id}_${getDateOnly(
+const getAssignedTaskKey = (task: AssignedTask): string => {
+  const schId = task.Sch_Id != null && task.Sch_Id !== "" && task.Sch_Id !== "0" && task.Sch_Id !== "null"
+    ? String(task.Sch_Id).trim()
+    : "";
+  const d = getDateOnly(
     task.Task_Assign_dt ||
     task.Schedule_Sch_Date ||
     task.Sch_Date ||
     task.Schedule_Sch_Start_Date
-  )}`;
+  );
+  return schId
+    ? `${task.Emp_Id}_${task.Task_Id}_${schId}_${d}`
+    : `${task.Emp_Id}_${task.Task_Id}_${d}`;
+};
 
 /* ================================================================
    MAIN PAGE
@@ -733,10 +742,7 @@ const CreditListPage = () => {
   const { user, token, currentCompany, isSwitchingCompany } = useAuth();
   const effectiveCompanyId = currentCompany?.companyId ?? user?.Company_Id ?? null;
   const isAdmin =
-    Number(user?.UserTypeId) === 0 ||
-    Number(user?.UserTypeId) === 1 ||
-    Number((user as any)?.userType) === 0 ||
-    Number((user as any)?.userType) === 1;
+    [0, 1].includes(Number(currentCompany?.UserTypeId ?? user?.UserTypeId ?? user?.userType ?? NaN));
 
   const initialTodayStr = useMemo(() => getCurrentDateFormatted(), []);
   const initialHydration = useMemo(
@@ -1244,11 +1250,23 @@ const CreditListPage = () => {
     return map;
   }, [projectSchedules]);
 
+  const ownEmployeeId = useMemo(() => {
+    if (!user) return 0;
+    const userIds = [currentCompany?.Local_User_ID ?? user.Local_User_ID, user.Global_User_ID]
+      .map(Number)
+      .filter((id) => id > 0);
+    const matches = employees.filter((employee) => userIds.includes(Number(employee.User_Mgt_Id)));
+    return Number((user as any).Emp_Id ?? (user as any).empId ??
+      (matches.length === 1 ? matches[0].Emp_Id : 0));
+  }, [currentCompany, employees, user]);
+  const employeeFilter = isAdmin ? (selectedEmployee ? Number(selectedEmployee) : null) : ownEmployeeId;
+
   const filteredAssigned = useMemo(() => {
-    const empIdFilter = selectedEmployee ? Number(selectedEmployee) : null;
     const result: AssignedTask[] = [];
+    const seenTaskKeys = new Set<string>();
+
     for (const plan of scopedAssigned) {
-      if (empIdFilter !== null && plan.Emp_Id !== empIdFilter) continue;
+      if (employeeFilter !== null && (!employeeFilter || Number(plan.Emp_Id) !== employeeFilter)) continue;
       if (!isProjectActive(plan)) continue;
 
       const planDate = assignedViewStart || getDateOnly(
@@ -1267,6 +1285,11 @@ const CreditListPage = () => {
       ) {
         continue;
       }
+
+      const dedupeKey = getAssignedTaskKey(plan);
+      if (seenTaskKeys.has(dedupeKey)) continue;
+      seenTaskKeys.add(dedupeKey);
+
       result.push(plan);
     }
 
@@ -1280,14 +1303,14 @@ const CreditListPage = () => {
       return getTimeInSeconds(aEnd) - getTimeInSeconds(bEnd);
     });
     return result;
-  }, [scopedAssigned, selectedEmployee, isProjectActive, projectSchedules, assignedViewStart, scopedExecuted]);
+  }, [scopedAssigned, employeeFilter, isProjectActive, projectSchedules, assignedViewStart, scopedExecuted]);
 
   const filteredExecuted = useMemo(
     () =>
-      selectedEmployee
-        ? scopedExecuted.filter((t) => t.Emp_Id === Number(selectedEmployee))
+      employeeFilter !== null
+        ? scopedExecuted.filter((t) => employeeFilter > 0 && Number(t.Emp_Id) === employeeFilter)
         : scopedExecuted,
-    [scopedExecuted, selectedEmployee]
+    [scopedExecuted, employeeFilter]
   );
 
   const handleCloseDialog = () => {
@@ -1317,8 +1340,26 @@ const CreditListPage = () => {
   // ✅ assignedEvents recomputes when timerRunningKeys or hasWorkKeys changes
   //    — NO key-based remount of FullCalendar needed
   const assignedEvents: EventInput[] = useMemo(
-    () =>
-      filteredAssigned.map((task, index) => {
+    () => {
+      // Step 1: Map all candidates with their event details and statuses
+      const candidates: Array<{
+        event: EventInput;
+        taskDate: string;
+        taskName: string;
+        taskId: string;
+        empId: string;
+        displayStartTime: string;
+        displayEndTime: string;
+        isCompleted: boolean;
+        hasWork: boolean;
+        isRunning: boolean;
+        schStatus: number;
+        hasSchId: boolean;
+        index: number;
+      }> = [];
+
+      for (let index = 0; index < filteredAssigned.length; index++) {
+        const task = filteredAssigned[index];
         const schId = task.Sch_Id != null && task.Sch_Id !== "" && task.Sch_Id !== "0" && task.Sch_Id !== "null"
           ? String(task.Sch_Id).trim()
           : "";
@@ -1352,13 +1393,14 @@ const CreditListPage = () => {
           ? assignedViewStart
           : (rawTaskDate || assignedViewStart);
 
+        const key = getAssignedTaskKey(task);
+
         const start = (taskDate && startTimeRaw) ? combineDateWithTime(taskDate, startTimeRaw) : null;
         const end = (taskDate && endTimeRaw) ? combineDateWithTime(taskDate, endTimeRaw) : null;
 
         const displayStartTime = formatTime(startTimeRaw);
         const displayEndTime = formatTime(endTimeRaw);
 
-        const key = getAssignedTaskKey(task);
         const isRunning = timerRunningKeys.has(key) || dbRunningKeys.has(key);
         const hasWork = hasWorkKeys.has(key);
         const isCompleted = Number(task.Schedule_Sch_Status) === 3 || hasWork;
@@ -1375,50 +1417,109 @@ const CreditListPage = () => {
           borderColor = "#1b5e20";
         }
 
-        if (start) {
-          return {
-            id: `assigned-${key}`,
-            title: task.Task_Name || `Task ${task.Task_Id}`,
-            start,
-            ...(end ? { end } : {}),
-            allDay: false,
-            backgroundColor: bgColor,
-            borderColor: borderColor,
-            extendedProps: {
-              ...task,
-              type: "assigned",
-              displayStartTime,
-              displayEndTime,
-              _rowKey: key,
-              _hasWork: isCompleted,
-              // ✅ store the task date so count filtering can match it
-              _taskDate: taskDate,
-              _sortOrder: index,
-            },
-          };
-        }
+        const taskName = String(task.Task_Name || (task as any).taskDetails?.Task_Name || `Task ${task.Task_Id}`).trim();
+        const taskId = String(task.Task_Id ?? (task as any).taskDetails?.Task_Id ?? "").trim();
+        const empId = String(task.Emp_Id ?? (task as any).emp_id ?? "").trim();
 
-        return {
-          id: `assigned-${key}`,
-          title: task.Task_Name || `Task ${task.Task_Id}`,
-          start: taskDate,
-          allDay: true,
-          backgroundColor: bgColor,
-          borderColor: borderColor,
-          extendedProps: {
-            ...task,
-            type: "assigned",
-            displayStartTime,
-            displayEndTime,
-            _rowKey: key,
-            _hasWork: isCompleted,
-            // ✅ store the task date so count filtering can match it
-            _taskDate: taskDate,
-            _sortOrder: index,
-          },
-        };
-      }),
-    [filteredAssigned, scheduleBySchId, timerRunningKeys, dbRunningKeys, hasWorkKeys]
+        const eventItem: EventInput = start
+          ? {
+              id: `assigned-${key}`,
+              title: taskName,
+              start,
+              ...(end ? { end } : {}),
+              allDay: false,
+              backgroundColor: bgColor,
+              borderColor: borderColor,
+              extendedProps: {
+                ...task,
+                type: "assigned",
+                displayStartTime,
+                displayEndTime,
+                _rowKey: key,
+                _hasWork: isCompleted,
+                // ✅ store the task date so count filtering can match it
+                _taskDate: taskDate,
+                _sortOrder: index,
+              },
+            }
+          : {
+              id: `assigned-${key}`,
+              title: taskName,
+              start: taskDate,
+              allDay: true,
+              backgroundColor: bgColor,
+              borderColor: borderColor,
+              extendedProps: {
+                ...task,
+                type: "assigned",
+                displayStartTime,
+                displayEndTime,
+                _rowKey: key,
+                _hasWork: isCompleted,
+                // ✅ store the task date so count filtering can match it
+                _taskDate: taskDate,
+                _sortOrder: index,
+              },
+            };
+
+        candidates.push({
+          event: eventItem,
+          taskDate,
+          taskName: taskName.toLowerCase(),
+          taskId,
+          empId,
+          displayStartTime,
+          displayEndTime,
+          isCompleted,
+          hasWork,
+          isRunning,
+          schStatus: Number(task.Schedule_Sch_Status ?? 0),
+          hasSchId: Boolean(schId),
+          index,
+        });
+      }
+
+      // Step 2: Deduplicate candidates for the same task on the same date
+      // Key: employee + task identifier + date
+      const bestCandidateMap = new Map<string, typeof candidates[0]>();
+
+      for (const item of candidates) {
+        const taskIdentifier = item.taskId || item.taskName;
+        const sameTaskKey = `${item.empId}_${taskIdentifier}_${item.taskDate}`;
+
+        if (!bestCandidateMap.has(sameTaskKey)) {
+          bestCandidateMap.set(sameTaskKey, item);
+        } else {
+          const currentBest = bestCandidateMap.get(sameTaskKey)!;
+          // Prioritize candidate with work logged, running timer, completed status, or valid schedule ID
+          const itemScore =
+            (item.hasWork ? 100 : 0) +
+            (item.isCompleted ? 50 : 0) +
+            (item.isRunning ? 25 : 0) +
+            (item.hasSchId ? 10 : 0) +
+            (item.displayStartTime !== "--:--" ? 5 : 0) +
+            item.schStatus;
+          const currentScore =
+            (currentBest.hasWork ? 100 : 0) +
+            (currentBest.isCompleted ? 50 : 0) +
+            (currentBest.isRunning ? 25 : 0) +
+            (currentBest.hasSchId ? 10 : 0) +
+            (currentBest.displayStartTime !== "--:--" ? 5 : 0) +
+            currentBest.schStatus;
+
+          if (itemScore > currentScore) {
+            bestCandidateMap.set(sameTaskKey, item);
+          }
+        }
+      }
+
+      const uniqueEvents = Array.from(bestCandidateMap.values())
+        .sort((a, b) => a.index - b.index)
+        .map((c) => c.event);
+
+      return uniqueEvents;
+    },
+    [filteredAssigned, scheduleBySchId, assignedViewStart, assignedViewEnd, timerRunningKeys, dbRunningKeys, hasWorkKeys]
   );
 
   const executedEvents: EventInput[] = useMemo(
@@ -1810,7 +1911,7 @@ const CreditListPage = () => {
           </Stack>
 
           <Stack direction="row" spacing={0.25} alignItems="center">
-            <FormControl size="small" sx={{ minWidth: isMobile ? 80 : 200 }}>
+            {isAdmin && <FormControl size="small" sx={{ minWidth: isMobile ? 80 : 200 }}>
               <SearchableSelect
                 value={selectedEmployee}
                 displayEmpty
@@ -1824,7 +1925,7 @@ const CreditListPage = () => {
                   label: emp.Emp_Name
                 }))}
               />
-            </FormControl>
+            </FormControl>}
 
             <Tooltip title="Refresh">
               <IconButton

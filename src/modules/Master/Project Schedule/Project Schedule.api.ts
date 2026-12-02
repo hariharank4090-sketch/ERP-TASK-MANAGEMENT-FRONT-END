@@ -214,6 +214,31 @@ export const getprojectschedule = async (
 
           const currentSchId = item.schId || item.Sch_Id;
 
+          const rawTicketId =
+            item.Ticket_Id ??
+            item.ticketId ??
+            item.TicketId ??
+            item.ticket_id ??
+            item.Schedule_Ticket_Id;
+          let parsedTicketId: number | null = null;
+          if (
+            rawTicketId !== null &&
+            rawTicketId !== undefined &&
+            String(rawTicketId).trim() !== "" &&
+            String(rawTicketId).trim().toLowerCase() !== "null" &&
+            String(rawTicketId).trim().toLowerCase() !== "undefined" &&
+            !isNaN(Number(rawTicketId)) &&
+            Number(rawTicketId) > 0
+          ) {
+            parsedTicketId = Number(rawTicketId);
+          } else {
+            const schNoStr = String(item.schNo || item.Sch_No || "").trim();
+            const tckMatch = schNoStr.match(/TCK-0*(\d+)/i);
+            if (tckMatch?.[1]) {
+              parsedTicketId = Number(tckMatch[1]);
+            }
+          }
+
           return {
             schId: currentSchId,
             schNo: item.schNo || item.Sch_No,
@@ -248,6 +273,8 @@ export const getprojectschedule = async (
             schType: parseSchType(item.schType || item.Sch_Type || item.Sch_Type_Id || item.schTypeId),
             empCount: item.empCount || item.Emp_Count || item.EmployeeCount || item.Employee_Count || item.employeeCount || item.employee_count || item.assignedEmployees || 0,
             hasExtension: item.hasExtension || item.Has_Extension || 0,
+            Ticket_Id: parsedTicketId,
+            ticketId: parsedTicketId,
 
             taskDates: (item.taskDates || item.Task_Dates || item.task_dates || [])?.map((td: any) => {
               if (typeof td === "string" || td instanceof Date) {
@@ -555,9 +582,11 @@ export const createprojectschedule = async (
       Sch_Est_End_Time: formatTimeForSQL(body.Sch_Est_End_Time),
       Task_Sch_Duaration: body.Task_Sch_Duaration ? Number(body.Task_Sch_Duaration) : null,
       Sch_Status: Number(body.Sch_Status),
+      Sch_Comp_Date: body.Sch_Comp_Date !== undefined ? (body.Sch_Comp_Date ? formatDateForSQL(body.Sch_Comp_Date) : null) : undefined,
       Entry_By: Number(body.Entry_By),
       Project_Id: body.Project_Id ? Number(body.Project_Id) : null,
       Sch_Type: body.Sch_Type ? Number(body.Sch_Type) : null, // Send user selected value
+      Ticket_Id: null,
       planDetails: body.planDetails ? {
         Plan_Month: body.planDetails.Plan_Month !== null && body.planDetails.Plan_Month !== undefined
           ? Number(body.planDetails.Plan_Month)
@@ -627,8 +656,25 @@ export const updateprojectschedule = async (
     if (body.Sch_Est_End_Time) cleanBody.Sch_Est_End_Time = formatTimeForSQL(body.Sch_Est_End_Time);
     if (body.Task_Sch_Duaration !== undefined) cleanBody.Task_Sch_Duaration = body.Task_Sch_Duaration ? Number(body.Task_Sch_Duaration) : null;
     if (body.Sch_Status !== undefined) cleanBody.Sch_Status = Number(body.Sch_Status);
+    if (body.Sch_Comp_Date !== undefined) cleanBody.Sch_Comp_Date = body.Sch_Comp_Date ? formatDateForSQL(body.Sch_Comp_Date) : null;
     if (body.Project_Id !== undefined) cleanBody.Project_Id = Number(body.Project_Id);
     if (body.Sch_Type !== undefined) cleanBody.Sch_Type = Number(body.Sch_Type);
+    if (body.Ticket_Id !== undefined) {
+      if (body.Ticket_Id !== null && body.Ticket_Id !== "" && !isNaN(Number(body.Ticket_Id)) && Number(body.Ticket_Id) > 0) {
+        cleanBody.Ticket_Id = Number(body.Ticket_Id);
+      } else {
+        cleanBody.Ticket_Id = null;
+      }
+    } else if (body.Sch_No) {
+      const m = String(body.Sch_No).match(/TCK-0*(\d+)/i);
+      if (m?.[1]) {
+        cleanBody.Ticket_Id = Number(m[1]);
+      } else {
+        cleanBody.Ticket_Id = null;
+      }
+    } else {
+      cleanBody.Ticket_Id = null;
+    }
     if (body.Sch_First_Start_Date !== undefined) {
       const formatted = body.Sch_First_Start_Date ? formatDateForSQL(body.Sch_First_Start_Date) : null;
       cleanBody.Sch_First_Start_Date = formatted;

@@ -4,7 +4,14 @@ import ProjectScheduleMainPage from '../../../../src/modules/Master/Project Sche
 import { renderWithProviders } from '../../../../src/test/test-utils';
 
 vi.mock('../../../../src/modules/Master/Project Schedule/Project Schedule.api', () => ({
-  getprojectschedule: vi.fn().mockResolvedValue({ success: true, data: [] }),
+  getprojectschedule: vi.fn().mockResolvedValue({
+    success: true,
+    data: [
+      { schId: 3, schNo: 'SCH-2026-TCK-0042-E7-3', Ticket_Id: 42 },
+      { schId: 2, schNo: 'SCH-2026-TCK-0042-E7-2' },
+      { schId: 1, schNo: 'SCH-2026-001' },
+    ],
+  }),
   createprojectschedule: vi.fn().mockResolvedValue({ success: true }),
   updateprojectschedule: vi.fn().mockResolvedValue({ success: true }),
   deleteprojectschedule: vi.fn().mockResolvedValue({ success: true }),
@@ -42,5 +49,8 @@ describe('ProjectScheduleMainPage Component', () => {
       expect(screen.getByText('Project Schedule Master')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /add schedule/i })).toBeInTheDocument();
     });
+    expect(await screen.findByText('SCH-2026-TCK-0042-E7-3')).toBeInTheDocument();
+    expect(screen.queryByText('SCH-2026-TCK-0042-E7-2')).not.toBeInTheDocument();
+    expect(screen.getByText('SCH-2026-001')).toBeInTheDocument();
   });
 });

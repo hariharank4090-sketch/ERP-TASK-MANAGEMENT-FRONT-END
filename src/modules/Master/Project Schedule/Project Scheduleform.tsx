@@ -322,7 +322,12 @@ export const ProjectScheduleDialog: React.FC<ProjectScheduleDialogProps> = ({
 
   // ── Hydrate localUI on edit / view ────────────────────────────────────────
   useEffect(() => {
-    if (type === "create") return;
+    if (type === "create") {
+      if (setScheduleObj && scheduleObj && scheduleObj.Ticket_Id !== null) {
+        setScheduleObj((prev) => ({ ...prev, Ticket_Id: null }));
+      }
+      return;
+    }
     if (!scheduleObj) return;
     
     // For edit/view mode, we need to set the UI based on existing data
@@ -468,6 +473,11 @@ export const ProjectScheduleDialog: React.FC<ProjectScheduleDialogProps> = ({
     } else if (planId > 0 && planId !== 5) {
       // For other plan types, default to repetitive if not set
       derivedDurationType = "repetitive";
+    }
+
+    if (setScheduleObj && (!existingSchType || (existingSchType !== 1 && existingSchType !== 2)) && derivedDurationType) {
+      const newSchType = derivedDurationType === "oneTime" ? 1 : 2;
+      setScheduleObj((prev) => ({ ...prev, Sch_Type: newSchType }));
     }
 
     setLocalUI((prev) => ({

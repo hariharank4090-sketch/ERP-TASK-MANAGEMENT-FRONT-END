@@ -797,10 +797,7 @@ const MyList = () => {
   const { token, user, currentCompany, isSwitchingCompany } = useAuth();
   const effectiveCompanyId = currentCompany?.companyId ?? user?.Company_Id ?? null;
   const isAdmin =
-    Number(user?.UserTypeId) === 0 ||
-    Number(user?.UserTypeId) === 1 ||
-    Number(user?.userType) === 0 ||
-    Number(user?.userType) === 1;
+    [0, 1].includes(Number(currentCompany?.UserTypeId ?? user?.UserTypeId ?? user?.userType ?? NaN));
 
   const initialCacheKey = token ? `${token}::${effectiveCompanyId ?? "default"}` : null;
   const initialCache = useMemo(
@@ -935,7 +932,7 @@ const MyList = () => {
       const hasExplicitUserEmpId =
         (user as any)?.Emp_Id != null || (user as any)?.empId != null;
       const userIdForEmp = !hasExplicitUserEmpId
-        ? user?.Local_User_ID ?? user?.Global_User_ID ?? user?.id ?? null
+        ? user?.Global_User_ID ?? user?.id ?? null
         : null;
 
       // Start fast master dropdowns and progressively populate dialog inputs without waiting for heavy task/work lists
@@ -1067,11 +1064,10 @@ const MyList = () => {
   // Resolve logged-in employee (Emp_Id & Emp_Name) for both admin and non-admin users
   const loggedInEmployee = useMemo(() => {
     if (!user) return { empId: null as number | null, empName: "", hasMatchedEmployee: false };
-    const explicitEmpId = (user as any)?.Emp_Id ?? (user as any)?.empId ?? mappedEmpId;
+    const explicitEmpId = (user as any)?.Emp_Id ?? (user as any)?.empId;
     const candidateUserIds = [
-      user.Local_User_ID,
+      currentCompany?.Local_User_ID ?? user.Local_User_ID,
       user.Global_User_ID,
-      user.id,
     ]
       .filter((v) => v != null && v !== 0)
       .map((v) => Number(v));
@@ -1088,28 +1084,22 @@ const MyList = () => {
     }
 
     if (!matched && candidateUserIds.length > 0) {
-      matched = employeesList.find(
+      const matches = employeesList.filter(
         (e: any) =>
           (e.User_Mgt_Id != null && candidateUserIds.includes(Number(e.User_Mgt_Id))) ||
           (e.UserId != null && candidateUserIds.includes(Number(e.UserId))) ||
           (e.userId != null && candidateUserIds.includes(Number(e.userId)))
       );
+      matched = matches.length === 1 ? matches[0] : null;
     }
 
-    if (!matched && userNameLower) {
+    if (!matched && mappedEmpId != null) {
+      matched = employeesList.find((e: any) => Number(e.Emp_Id) === mappedEmpId);
+    }
+    if (!matched && isAdmin && userNameLower) {
       matched = employeesList.find(
         (e: any) => String(e.Emp_Name || "").trim().toLowerCase() === userNameLower
       );
-    }
-
-    if (!matched && !isAdmin && candidateUserIds.length > 0) {
-      matched = employeesList.find(
-        (e: any) => candidateUserIds.includes(Number(e.Emp_Id))
-      );
-    }
-
-    if (!matched && !isAdmin && employeesList.length === 1) {
-      matched = employeesList[0];
     }
 
     return {
@@ -1118,13 +1108,13 @@ const MyList = () => {
           ? Number(matched.Emp_Id)
           : explicitEmpId != null
           ? Number(explicitEmpId)
-          : null,
+          : mappedEmpId,
       empName: String(
         matched?.Emp_Name || (!isAdmin ? user.Name || user.name || user.UserName || "" : "")
       ).trim(),
       hasMatchedEmployee: Boolean(matched || explicitEmpId != null),
     };
-  }, [isAdmin, user, employeesList, mappedEmpId]);
+  }, [currentCompany, isAdmin, user, employeesList, mappedEmpId]);
 
   const loggedInEmpName = loggedInEmployee.empName;
   const loggedInEmpId = loggedInEmployee.empId;
@@ -1212,6 +1202,7 @@ const MyList = () => {
     }
 
     const matchesEmployeeFilter = (item: any) => {
+      if (!isAdmin) return Number(loggedInEmpId) > 0 && Number(item?.Emp_Id ?? item?.emp_id) === loggedInEmpId;
       if (showAllEmployeesForAdminTaskFilter) return true;
       if (item?.Emp_Id != null && selectedEmpIds.has(Number(item.Emp_Id))) {
         return true;
@@ -1404,7 +1395,7 @@ const MyList = () => {
     }
 
     return result;
-  }, [assignedTasks, executedTasks, scheduleData, isProjectActive, masterTasks, projectsList, activeEmployeeFilterSet, employeesList, hasExplicitEmployeeFilter, showAllEmployeesForAdminTaskFilter, loggedInEmpId, loggedInEmpName]);
+  }, [assignedTasks, executedTasks, scheduleData, isProjectActive, masterTasks, projectsList, activeEmployeeFilterSet, employeesList, hasExplicitEmployeeFilter, showAllEmployeesForAdminTaskFilter, loggedInEmpId, loggedInEmpName, isAdmin]);
 
   // Precomputed OVERALL counts for each Employee + Task (independent of filters & pagination)
   const taskCountsMap = useMemo(() => buildTaskCountsMap(tasks), [tasks]);

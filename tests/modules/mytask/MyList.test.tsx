@@ -13,6 +13,7 @@ import {
   getEnrichedTodayPlan,
   getEnrichedWorkMaster,
   getEmployeeDropdown,
+  getTaskDropdown,
 } from "../../../src/modules/TodayPlan/todayplan.api";
 import { getTask } from "../../../src/modules/Master/Task/Task.api";
 import { fetchLink } from "../../../src/Components/customFetch";
@@ -117,6 +118,9 @@ const mockExecuted = [
 ];
 
 vi.mock("../../../src/modules/TodayPlan/todayplan.api", () => ({
+  clearCaches: vi.fn(),
+  getProjectDropdown: vi.fn().mockResolvedValue([{ Project_Id: 1, Project_Name: "Alpha Project", Project_Status: 1 }]),
+  getTaskDropdown: vi.fn().mockImplementation(async () => mockMasterTasks),
   getEnrichedTodayPlan: vi.fn(),
   getEnrichedWorkMaster: vi.fn(),
   getEmployeeDropdown: vi.fn(),
@@ -371,6 +375,10 @@ describe("MyList Page (Employee Daily Task Details)", () => {
   });
 
   it("lists only the logged-in employee's details initially for non-admin login", async () => {
+    vi.mocked(getEmployeeDropdown).mockResolvedValue([
+      { Emp_Id: 1, Emp_Name: "HARIHARAN", User_Mgt_Id: 1 },
+      { Emp_Id: 2, Emp_Name: "ARUN PANDI", User_Mgt_Id: 99 },
+    ]);
     renderWithProviders(<MyList />, {
       user: {
         ...mockUser,
@@ -568,7 +576,7 @@ describe("MyList Page (Employee Daily Task Details)", () => {
       Invovled_Stat: 1,
     }));
 
-    vi.mocked(getTask).mockResolvedValue(manyMasterTasks as any);
+    vi.mocked(getTaskDropdown).mockResolvedValueOnce(manyMasterTasks as any);
     vi.mocked(getEnrichedTodayPlan).mockResolvedValue(manyAssigned as any);
     vi.mocked(getEnrichedWorkMaster).mockResolvedValue([] as any);
     vi.mocked(fetchLink).mockResolvedValue({ success: true, data: { Emp_Id: 1 } } as any);

@@ -12,7 +12,7 @@ import {
   prefetchDashboardData,
 } from '../../../src/modules/Dashboard/All.api';
 
-vi.mock('../../../src/Components/customFetch', () => ({ fetchLink: vi.fn() }));
+vi.mock('../../../src/Components/customFetch', () => ({ fetchLink: vi.fn(), clearFetchCache: vi.fn() }));
 
 describe('dashboard schedule request reuse', () => {
   beforeEach(() => {
@@ -102,5 +102,29 @@ describe('dashboard schedule request reuse', () => {
     expect(original.data[0].taskType).toBe('Original');
     expect(refreshed.data[0].taskType).toBe('Updated');
     expect(fetchLink).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the scheduled date and task details for ticket schedules', async () => {
+    vi.mocked(fetchLink).mockImplementation(async ({ address }) => ({
+      success: true,
+      data: address === 'masters/tasks'
+        ? [{ Task_Id: 21, Task_Name: 'Ticket follow-up', Task_Type_Id: 7 }]
+        : [
+          { Sch_Id: 12, Ticket_Id: 42, Task_Id: 21, Sch_Date: '2026-12-02', Sch_Start_Date: '2026-12-04' },
+          { Sch_Id: 13, Task_Id: 21, Task_Type_Id: 7, Sch_Date: '2026-12-02', Sch_Start_Date: '2026-12-04' },
+        ],
+    }) as any);
+
+    const schedules = await getDashboardProjectSchedules(false, Promise.resolve([
+      { Task_Type_Id: 7, Task_Type: 'UN ASSIGNED WORK' },
+    ] as any));
+
+    expect(schedules.data[0]).toMatchObject({
+      schDate: '2026-12-04',
+      taskName: 'Ticket follow-up',
+      taskTypeId: 7,
+      taskType: 'UN ASSIGNED WORK',
+    });
+    expect(schedules.data[1].schDate).toBe('2026-12-02');
   });
 });

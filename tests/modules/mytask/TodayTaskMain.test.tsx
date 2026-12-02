@@ -10,11 +10,13 @@ vi.mock('@fullcalendar/react', () => ({
 vi.mock('../../../src/modules/TodayPlan/todayplan.api', () => ({
   getEnrichedTodayPlan: vi.fn().mockResolvedValue([]),
   getEmployeeDropdown: vi.fn().mockResolvedValue([]),
+  getProjectDropdown: vi.fn().mockResolvedValue([]),
   getEnrichedWorkMaster: vi.fn().mockResolvedValue([]),
   getWorkMaster: vi.fn().mockResolvedValue([]),
   getProjectScheduleMaster: vi.fn().mockResolvedValue([]),
   isScheduleCompletedForNextDate: vi.fn().mockResolvedValue(false),
   clearAllCaches: vi.fn(),
+  clearCaches: vi.fn(),
 }));
 
 vi.mock('../../../src/modules/Master/Projects/Projects.api', () => ({

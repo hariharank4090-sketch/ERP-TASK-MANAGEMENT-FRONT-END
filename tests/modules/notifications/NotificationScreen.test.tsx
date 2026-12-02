@@ -70,10 +70,21 @@ describe('NotificationScreen Component', () => {
       },
     ];
 
-    vi.mocked(fetchLink).mockResolvedValue({
-      success: true,
-      data: mockTickets,
-    } as any);
+    vi.mocked(fetchLink).mockImplementation(async ({ address }) => {
+      if (String(address).startsWith('masters/tickets')) {
+        return { success: true, data: mockTickets } as any;
+      }
+      if (String(address).startsWith('masters/ticketTasks/getEmpId/')) {
+        return { success: true, data: { Emp_Id: 1 } } as any;
+      }
+      if (address === 'masters/projectScheduleEmp/list') {
+        return { success: true, data: [{ Sch_Id: 55, Emp_Id: 1 }] } as any;
+      }
+      if (String(address).startsWith('masters/projectSchedule/')) {
+        return { success: true, data: [{ Sch_Id: 55, Ticket_Id: 102 }] } as any;
+      }
+      return { success: true, data: [] } as any;
+    });
 
     renderWithProviders(<NotificationScreen />);
 
@@ -136,6 +147,9 @@ describe('NotificationScreen Component', () => {
     // Should appear in Read tab and All tab
     fireEvent.click(screen.getByRole('button', { name: /^Read/i }));
     expect(await screen.findByText('Ticket To Confirm')).toBeInTheDocument();
+    expect(vi.mocked(fetchLink).mock.calls.some(
+      ([request]) => request.address === 'notifications/read'
+    )).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: /^All/i }));
     expect(screen.getByText('Ticket To Confirm')).toBeInTheDocument();
@@ -165,12 +179,18 @@ describe('NotificationScreen Component', () => {
       },
     ];
 
-    vi.mocked(fetchLink).mockImplementation(async ({ address }: any) => {
+    vi.mocked(fetchLink).mockImplementation(async ({ address }) => {
       if (String(address).startsWith('masters/tickets')) {
         return { success: true, data: mockTickets } as any;
       }
-      if (String(address).startsWith('masters/projectSchedule')) {
-        return { success: true, data: { data: [{ Sch_Id: 88, Ticket_Id: 302 }] } } as any;
+      if (String(address).startsWith('masters/ticketTasks/getEmpId/')) {
+        return { success: true, data: { Emp_Id: 1 } } as any;
+      }
+      if (address === 'masters/projectScheduleEmp/list') {
+        return { success: true, data: [{ Sch_Id: 88, Emp_Id: 1 }] } as any;
+      }
+      if (String(address).startsWith('masters/projectSchedule/')) {
+        return { success: true, data: [{ Sch_Id: 88, Ticket_Id: 302 }] } as any;
       }
       return { success: true, data: [] } as any;
     });
@@ -243,12 +263,18 @@ describe('NotificationScreen Component', () => {
       },
     ];
 
-    vi.mocked(fetchLink).mockImplementation(async ({ address }: any) => {
+    vi.mocked(fetchLink).mockImplementation(async ({ address }) => {
       if (String(address).startsWith('masters/tickets')) {
         return { success: true, data: mockTickets } as any;
       }
       if (String(address).startsWith('masters/ticketTasks/getEmpId/')) {
-        return { success: true, data: [{ Emp_Id: 45 }] } as any;
+        return { success: true, data: { Emp_Id: 45 } } as any;
+      }
+      if (address === 'masters/projectScheduleEmp/list') {
+        return { success: true, data: [{ Sch_Id: 77, Emp_Id: 45 }] } as any;
+      }
+      if (String(address).startsWith('masters/projectSchedule/')) {
+        return { success: true, data: [{ Sch_Id: 77, Ticket_Id: 401 }] } as any;
       }
       return { success: true, data: [] } as any;
     });
@@ -316,6 +342,15 @@ describe('NotificationScreen Component', () => {
             { UserId: 262, Name: 'Jane Staff', UserTypeId: 3 },
           ],
         } as any;
+      }
+      if (String(address).startsWith('masters/ticketTasks/getEmpId/')) {
+        return { success: true, data: { Emp_Id: String(address).endsWith('/262') ? 262 : 1 } } as any;
+      }
+      if (address === 'masters/projectScheduleEmp/list') {
+        return { success: true, data: [{ Sch_Id: 90, Emp_Id: 262 }] } as any;
+      }
+      if (String(address).startsWith('masters/projectSchedule/')) {
+        return { success: true, data: [{ Sch_Id: 90, Ticket_Id: 503 }] } as any;
       }
       return { success: true, data: [] } as any;
     });

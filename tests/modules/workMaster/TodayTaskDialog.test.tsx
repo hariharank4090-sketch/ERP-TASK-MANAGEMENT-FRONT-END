@@ -34,6 +34,36 @@ describe('TodayTaskDialog Component', () => {
     expect(screen.getByDisplayValue('Database Backup')).toBeInTheDocument();
   });
 
+  it('shows saved work for a closed ticket without allowing edits', async () => {
+    vi.mocked(fetchLink).mockImplementation((async ({ address }: { address: string }) => ({
+      success: true,
+      data: String(address).startsWith('masters/tickets/by-task')
+        ? { isTicketSchedule: true, Ticket_Id: 29, Status: 'Closed' }
+        : [],
+    })) as unknown as typeof fetchLink);
+
+    renderWithProviders(
+      <TodayTaskDialog
+        open
+        isEditMode
+        onClose={vi.fn()}
+        selectedPlan={{
+          Task_Name: 'Closed ticket work',
+          Task_Id: 19,
+          Sch_Id: 157,
+          Schedule_Sch_No: 'SCH-2026-TCK-0029-E54-157',
+          Work_Done: 'Verified completed work',
+        }}
+      />
+    );
+
+    expect(await screen.findByText('View Work')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Verified completed work')).toBeDisabled();
+    expect(screen.getByLabelText('Start Time')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Update Work|Create Work/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+  });
+
   it('marks the 1st schedule completed without closing the ticket when the 2nd schedule is still open', async () => {
     localStorage.setItem('Emp_Id', '45');
     const onSuccessMock = vi.fn();
@@ -107,14 +137,12 @@ describe('TodayTaskDialog Component', () => {
       target: { value: 'First employee finished part 1' },
     });
 
-    const selects = screen.getAllByRole('combobox');
-    // Work Status -> Completed
-    fireEvent.mouseDown(selects[0]);
-    fireEvent.click(await screen.findByRole('option', { name: 'Completed' }));
-    // Ticket Status -> Closed (attempting to close)
-    fireEvent.mouseDown(selects[1]);
+    expect(screen.queryByText('Work Status')).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('combobox'));
     fireEvent.click(await screen.findByRole('option', { name: 'Closed' }));
 
+    fireEvent.change(screen.getByLabelText('Start Time'), { target: { value: '09:15' } });
+    fireEvent.change(screen.getByLabelText('End Time'), { target: { value: '09:45' } });
     fireEvent.click(screen.getByRole('button', { name: /Create Work/i }));
 
     await waitFor(() => {
@@ -129,11 +157,11 @@ describe('TodayTaskDialog Component', () => {
     expect((patchSchCall![0].bodyData as Record<string, unknown>).status).toBe(3);
 
     // Ticket is NOT closed yet because Schedule 502 is still open
-    const ticketPutCall = vi
+    const workSaveCall = vi
       .mocked(fetchLink)
-      .mock.calls.find(([arg]) => arg.address === 'masters/tickets' && arg.method === 'PUT');
-    expect(ticketPutCall).toBeDefined();
-    expect((ticketPutCall![0].bodyData as Record<string, unknown>).Status).toBe('in progress');
+      .mock.calls.find(([arg]) => arg.address === 'masters/workMaster' && arg.method === 'POST');
+    expect(workSaveCall).toBeDefined();
+    expect((workSaveCall![0].bodyData as Record<string, unknown>).Ticket_Status).toBe('in progress');
   });
 
   it('closes the ticket once the 2nd schedule is also completed', async () => {
@@ -160,6 +188,8 @@ describe('TodayTaskDialog Component', () => {
             data: [
               { Sch_Id: 501, Ticket_Id: 101, Sch_No: 'SCH-2026-TCK-0101', Sch_Status: 3 },
               { Sch_Id: 502, Ticket_Id: 101, Sch_No: 'SCH-2026-TCK-0101-E46', Sch_Status: 1 },
+              { Sch_Id: 503, Ticket_Id: 503, Sch_No: 'SCH-2026-TCK-0101-503', Sch_Status: 1 },
+              { Sch_Id: 504, Ticket_Id: 101, Task_Id: 999, Sch_No: 'SCH-2026-901', Sch_Status: 1 },
             ],
           },
         };
@@ -185,6 +215,9 @@ describe('TodayTaskDialog Component', () => {
           ],
         };
       }
+      if (String(address) === 'masters/ticketTasks?Ticket_Id=101') {
+        return { success: true, data: [{ Task_Id: 300 }] };
+      }
       return { success: true, data: [] };
     }) as typeof fetchLink);
 
@@ -209,11 +242,17 @@ describe('TodayTaskDialog Component', () => {
       target: { value: 'Second employee finished part 2' },
     });
 
-    const selects = screen.getAllByRole('combobox');
-    // Work Status -> Completed (even without manually changing Ticket Status dropdown to Closed)
-    fireEvent.mouseDown(selects[0]);
-    fireEvent.click(await screen.findByRole('option', { name: 'Completed' }));
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Closed' }));
 
+    fireEvent.click(screen.getByRole('button', { name: /Create Work/i }));
+    expect(await screen.findByText('Enter a start time or an end time to save work')).toBeInTheDocument();
+    expect(vi.mocked(fetchLink).mock.calls.some(
+      ([arg]) => arg.address === 'masters/workMaster' && arg.method === 'POST'
+    )).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('Start Time'), { target: { value: '10:10' } });
+    fireEvent.change(screen.getByLabelText('End Time'), { target: { value: '11:25' } });
     fireEvent.click(screen.getByRole('button', { name: /Create Work/i }));
 
     await waitFor(() => {
@@ -228,10 +267,20 @@ describe('TodayTaskDialog Component', () => {
     expect((patchSchCall![0].bodyData as Record<string, unknown>).status).toBe(3);
 
     // Ticket IS closed now that both schedules are completed
-    const ticketPutCall = vi
+    const workSaveCall = vi
       .mocked(fetchLink)
-      .mock.calls.find(([arg]) => arg.address === 'masters/tickets' && arg.method === 'PUT');
-    expect(ticketPutCall).toBeDefined();
-    expect((ticketPutCall![0].bodyData as Record<string, unknown>).Status).toBe('Closed');
+      .mock.calls.find(([arg]) => arg.address === 'masters/workMaster' && arg.method === 'POST');
+    expect(workSaveCall).toBeDefined();
+    expect(workSaveCall![0].bodyData).toMatchObject({
+      Sch_Id: 502,
+      Task_Id: 300,
+      Tot_Minutes: 75,
+      Work_Status: 3,
+      Ticket_Status: 'Closed',
+    });
+    const ticketUpdate = vi.mocked(fetchLink).mock.calls.find(
+      ([arg]) => arg.address === 'masters/tickets' && arg.method === 'PUT'
+    );
+    expect(ticketUpdate?.[0].bodyData).toMatchObject({ Id: 101, Status: 'Closed' });
   });
 });

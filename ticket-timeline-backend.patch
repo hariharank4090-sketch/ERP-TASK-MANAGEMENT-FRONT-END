@@ -1,0 +1,62 @@
+diff --git a/src/controllers/masters/taskManagement/ticket.controller.ts b/src/controllers/masters/taskManagement/ticket.controller.ts
+--- a/src/controllers/masters/taskManagement/ticket.controller.ts
++++ b/src/controllers/masters/taskManagement/ticket.controller.ts
+@@ -1357,40 +1357,34 @@ export const syncTicketWorkAndStatus = async (req: any, params: TicketSyncParams
+                         console.warn('⚠️ syncTicketWorkAndStatus tbl_Ticket_Alloctation_Employees update warning:', empErr.message);
+                     }
+ 
+-                    // 4. Update tbl_Ticket_Transaction (New_Value column in From_CompanyId and To_CompanyId DBs)
++                    // 4. Append a ticket timeline entry and preserve earlier events.
+-                    if (newValueForTxn) {
++                    if (newValueForTxn && (params.empId != null || params.workStatus == null)) {
+                         try {
+                             const uTxnReq = new sql.Request(targetPool);
+                             uTxnReq.input('TargetTicketId', sql.BigInt, targetTicketId);
+                             uTxnReq.input('NewValue', sql.NVarChar(200), newValueForTxn.slice(0, 200));
+                             uTxnReq.input('WorkDone', sql.NVarChar(500), workDone ? workDone.slice(0, 500) : null);
+-                            uTxnReq.input('UpdatedBy', sql.BigInt, updatedBy);
++                            uTxnReq.input('UpdatedBy', sql.BigInt, toBigIntValue(req.userId) ?? updatedBy);
++                            uTxnReq.input('PreviousTicketStatus', sql.NVarChar(200), String(info.Status || 'Assigned').slice(0, 200));
+                             await uTxnReq.query(`
+                                 IF OBJECT_ID('${TRANSACTION_TABLE}', 'U') IS NOT NULL
+                                 BEGIN
+-                                    IF EXISTS (SELECT 1 FROM ${TRANSACTION_TABLE} WHERE [Ticket_Id] = @TargetTicketId)
+-                                    BEGIN
+-                                        UPDATE ${TRANSACTION_TABLE}
+-                                        SET [Old_Value] = COALESCE([New_Value], [Old_Value]),
+-                                            [New_Value] = @NewValue,
+-                                            [Performed_At] = GETDATE(),
+-                                            [Performed_By] = COALESCE(TRY_CAST(@UpdatedBy AS INT), [Performed_By]),
+-                                            [Remarks] = COALESCE(@WorkDone, [Remarks])
+-                                        WHERE [Ticket_Id] = @TargetTicketId;
+-                                    END
++                                    DECLARE @PreviousValue NVARCHAR(200) = (
++                                        SELECT TOP (1) [New_Value]
++                                        FROM ${TRANSACTION_TABLE}
++                                        WHERE [Ticket_Id] = @TargetTicketId
++                                        ORDER BY [Txn_Id] DESC
++                                    );
++
++                                    IF COLUMNPROPERTY(OBJECT_ID('${TRANSACTION_TABLE}'), 'Txn_Id', 'IsIdentity') = 1
++                                        INSERT INTO ${TRANSACTION_TABLE} ([Ticket_Id], [Event_Type_Id], [Performed_By], [Performed_At], [Old_Value], [New_Value], [Remarks])
++                                        VALUES (@TargetTicketId, 1, ISNULL(TRY_CAST(@UpdatedBy AS INT), 1), GETDATE(), COALESCE(@PreviousValue, @PreviousTicketStatus), @NewValue, @WorkDone);
+                                     ELSE
+                                     BEGIN
+-                                        IF COLUMNPROPERTY(OBJECT_ID('tbl_Ticket_Transaction'), 'Txn_Id', 'IsIdentity') = 1
+-                                        BEGIN
+-                                            INSERT INTO ${TRANSACTION_TABLE} ([Ticket_Id], [Event_Type_Id], [Performed_By], [Performed_At], [Old_Value], [New_Value], [Remarks])
+-                                            VALUES (TRY_CAST(@TargetTicketId AS INT), 1, ISNULL(TRY_CAST(@UpdatedBy AS INT), 1), GETDATE(), 'Assigned', @NewValue, @WorkDone);
+-                                        END
+-                                        ELSE
+-                                        BEGIN
+-                                            DECLARE @NextTxnId INT = (SELECT ISNULL(MAX([Txn_Id]), 0) + 1 FROM ${TRANSACTION_TABLE});
+-                                            INSERT INTO ${TRANSACTION_TABLE} ([Txn_Id], [Ticket_Id], [Event_Type_Id], [Performed_By], [Performed_At], [Old_Value], [New_Value], [Remarks])
+-                                            VALUES (@NextTxnId, TRY_CAST(@TargetTicketId AS INT), 1, ISNULL(TRY_CAST(@UpdatedBy AS INT), 1), GETDATE(), 'Assigned', @NewValue, @WorkDone);
+-                                        END
++                                        INSERT INTO ${TRANSACTION_TABLE} ([Txn_Id], [Ticket_Id], [Event_Type_Id], [Performed_By], [Performed_At], [Old_Value], [New_Value], [Remarks])
++                                        SELECT ISNULL(MAX([Txn_Id]), 0) + 1, @TargetTicketId, 1, ISNULL(TRY_CAST(@UpdatedBy AS INT), 1), GETDATE(),
++                                               COALESCE(@PreviousValue, @PreviousTicketStatus), @NewValue, @WorkDone
++                                        FROM ${TRANSACTION_TABLE} WITH (UPDLOCK, HOLDLOCK);
+                                     END
+                                 END
+                             `);

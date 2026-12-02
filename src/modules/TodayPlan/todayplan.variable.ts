@@ -114,6 +114,7 @@ export type TaskDropdown = {
 };
 
 export type EmployeeDropdown = {
+    User_Mgt_Id?: number | string | null;
     Emp_Id: number;
     Emp_Name: string;
 };

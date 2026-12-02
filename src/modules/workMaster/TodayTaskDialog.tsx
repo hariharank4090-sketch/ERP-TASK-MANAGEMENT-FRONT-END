@@ -159,6 +159,45 @@ const getTimestampFromStartTime = (startTimeStr: string, workDateStr: string): n
   return Date.now();
 };
 
+const hasValidTicketData = (
+  info: any,
+  schNo?: string,
+  sourceData?: any,
+  selectedPlan?: any
+): boolean => {
+  const effectiveSchNo = String(
+    schNo ||
+    selectedPlan?.Schedule_Sch_No ||
+    selectedPlan?.Sch_No ||
+    sourceData?.Schedule_Sch_No ||
+    sourceData?.Sch_No ||
+    ""
+  );
+  const tckMatch = effectiveSchNo.match(/TCK-0*(\d+)/i);
+  const existingTicketId =
+    sourceData?.Ticket_Id ||
+    selectedPlan?.Ticket_Id ||
+    sourceData?.Schedule_Ticket_Id ||
+    selectedPlan?.Schedule_Ticket_Id;
+
+  if ((tckMatch && tckMatch[1]) || existingTicketId) {
+    return true;
+  }
+
+  if (!info) return false;
+
+  return Boolean(
+    (info.Subject && String(info.Subject).trim() !== "") ||
+    info.Other_Company_TicketId != null ||
+    info.From_CompanyId != null ||
+    info.To_CompanyId != null ||
+    info.T_Sch_Id != null ||
+    (info.Othercompany_status && String(info.Othercompany_status).trim() !== "") ||
+    (Array.isArray(info.Involved_CompanyIds) && info.Involved_CompanyIds.length > 0) ||
+    (Array.isArray(info.Employees) && info.Employees.length > 0)
+  );
+};
+
 const TodayTaskDialog: React.FC<Props> = ({
   open,
   onClose,
@@ -166,7 +205,7 @@ const TodayTaskDialog: React.FC<Props> = ({
   selectedPlan,
   existingWork,
   isEditMode = false,
-  readOnly = false,
+  readOnly: requestedReadOnly = false,
   onTimerStart,
   onTimerStop
 }) => {
@@ -222,6 +261,7 @@ const TodayTaskDialog: React.FC<Props> = ({
   >({});
   const [matchedWorkRecord, setMatchedWorkRecord] = useState<any>(null);
   const [isTicketSchedule, setIsTicketSchedule] = useState<boolean>(false);
+  const [checkingTicketStatus, setCheckingTicketStatus] = useState(false);
   const [ticketInfo, setTicketInfo] = useState<any>(null);
   const [ticketStatus, setTicketStatus] = useState<string>("Assigned");
 
@@ -231,6 +271,7 @@ const TodayTaskDialog: React.FC<Props> = ({
     if (s === "assigned") return "Assigned";
     if (s === "new") return "New";
     if (s === "pending") return "Pending";
+    if (["in progress", "inprogress", "in process", "inprocess"].includes(s)) return "In Progress";
     if (s === "closed") return "Closed";
     return "Assigned";
   };
@@ -415,6 +456,7 @@ const TodayTaskDialog: React.FC<Props> = ({
     const isUnassignedWork =
       String(sourceData?.Task_Name || selectedPlan?.Task_Name || "").trim().toUpperCase() === "UN ASSIGNED WORK";
     if (!isOpen || !sourceData || isUnassignedWork) {
+      setCheckingTicketStatus(false);
       setIsTicketSchedule(false);
       setTicketInfo(null);
       setTicketStatus("Assigned");
@@ -432,11 +474,10 @@ const TodayTaskDialog: React.FC<Props> = ({
 
     if ((tckMatch && tckMatch[1]) || existingTicketId) {
       setIsTicketSchedule(true);
-      setTicketInfo((prev: any) => ({
-        ...(prev || {}),
-        Ticket_Id: Number(tckMatch?.[1] || existingTicketId),
-        Status: isInitialClosed ? "Closed" : prev?.Status || undefined
-      }));
+      setTicketInfo({
+        Ticket_Id: Number(existingTicketId || tckMatch?.[1]),
+        Status: isInitialClosed ? "Closed" : undefined
+      });
       if (isInitialClosed) {
         setTicketStatus("Closed");
       }
@@ -453,15 +494,29 @@ const TodayTaskDialog: React.FC<Props> = ({
       try {
         const res: any = await fetchLink<any>({
           address: `masters/tickets/by-task?taskId=${encodeURIComponent(String(taskId))}&schId=${encodeURIComponent(String(schId))}&schNo=${encodeURIComponent(schNo)}&taskName=${encodeURIComponent(taskName)}`,
-          method: "GET"
+          method: "GET",
+          bypassCache: true,
         });
 
         if (!active) return;
 
+        if (res?.success && res?.data?.isTicketSchedule === false) {
+          setIsTicketSchedule(false);
+          setTicketInfo(null);
+          return;
+        }
+
+        const isValidTicket = hasValidTicketData(res?.data, schNo, sourceData, selectedPlan);
+
         if (res?.success && res?.data?.isTicketSchedule) {
-          setIsTicketSchedule(true);
-          setTicketInfo(res.data);
-          setTicketStatus(normalizeTicketStatus(res.data.Status));
+          if (isValidTicket) {
+            setIsTicketSchedule(true);
+            setTicketInfo(res.data);
+            setTicketStatus(normalizeTicketStatus(res.data.Status));
+          } else {
+            setIsTicketSchedule(false);
+            setTicketInfo(null);
+          }
           return;
         }
 
@@ -494,7 +549,10 @@ const TodayTaskDialog: React.FC<Props> = ({
       }
     };
 
-    fetchTicketDetails();
+    setCheckingTicketStatus(true);
+    void fetchTicketDetails().finally(() => {
+      if (active) setCheckingTicketStatus(false);
+    });
 
     return () => {
       active = false;
@@ -511,6 +569,12 @@ const TodayTaskDialog: React.FC<Props> = ({
       selectedPlan?.Ticket_Status ||
       ""
     ).trim().toLowerCase() === "closed";
+
+  const readOnly = requestedReadOnly || isTicketClosed || checkingTicketStatus;
+
+  const workStatus = isTicketSchedule
+    ? (isTicketClosed || ticketStatus === "Closed" ? "Completed" : ticketStatus === "In Progress" ? "In Progress" : "Pending")
+    : formData.Work_Status;
 
   // ==========================================================
   // 3. RESTORE TIMER useEffect
@@ -772,7 +836,7 @@ const TodayTaskDialog: React.FC<Props> = ({
 
     if (isTicketSchedule) {
       if (ticketInfo?.Ticket_Id) payload.Ticket_Id = Number(ticketInfo.Ticket_Id);
-      if (ticketStatus) payload.Ticket_Status = isTicketClosed ? "Closed" : ticketStatus;
+      payload.Ticket_Status = isTicketClosed ? "Closed" : "In Progress";
       if (ticketInfo?.From_CompanyId) payload.From_CompanyId = Number(ticketInfo.From_CompanyId);
       if (ticketInfo?.To_CompanyId) payload.To_CompanyId = Number(ticketInfo.To_CompanyId);
     }
@@ -840,6 +904,7 @@ const TodayTaskDialog: React.FC<Props> = ({
   // ==========================================================
 
   const handleStop = () => {
+    if (readOnly) return;
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
@@ -929,12 +994,11 @@ const TodayTaskDialog: React.FC<Props> = ({
   };
 
 
-  const calculateMinutes = () => {
-    const startDate = parseTimeToDate(formData.Start_Time, formData.Work_Dt);
-    if (!startDate) return 0;
-    const endDate = parseTimeToDate(formData.End_Time, formData.Work_Dt) || new Date();
-    return Number(((endDate.getTime() - startDate.getTime()) / 60000).toFixed(2));
-  };
+  const startDate = parseTimeToDate(formData.Start_Time, formData.Work_Dt);
+  const endDate = parseTimeToDate(formData.End_Time, formData.Work_Dt);
+  const totalMinutes = startDate && endDate
+    ? Math.max(0, Math.round((endDate.getTime() - startDate.getTime()) / 60000))
+    : 0;
 
   const validateForm = (): boolean => {
     const errors: Record<string, string> = {};
@@ -949,10 +1013,12 @@ const TodayTaskDialog: React.FC<Props> = ({
           "Please start the timer first";
       }
 
-      if (formData.Work_Status !== "In Progress" && !formData.End_Time) {
+      if (workStatus !== "In Progress" && !formData.End_Time) {
         errors.End_Time =
           "Please stop the timer first";
       }
+    } else if (!startDate && !endDate) {
+      errors.Start_Time = "Enter a start time or an end time to save work";
     }
 
     taskParameters.forEach((param) => {
@@ -997,10 +1063,7 @@ const TodayTaskDialog: React.FC<Props> = ({
             paramValues[`param_${param.Param_Id}`] != null ? String(paramValues[`param_${param.Param_Id}`]) : null
         }));
 
-      const apiStatusValue =
-        StatusMapping.displayToApi[
-          formData.Work_Status
-        ] || 1;
+      const apiStatusValue = StatusMapping.displayToApi[workStatus] || 1;
 
       const payload: any = {
         Sch_Id: formData.Sch_Id && !isNaN(Number(formData.Sch_Id)) ? Number(formData.Sch_Id) : undefined,
@@ -1014,16 +1077,22 @@ const TodayTaskDialog: React.FC<Props> = ({
         End_Time: formData.End_Time
           ? formatTimeForApi(formData.End_Time, formData.Work_Dt)
           : null,
-        Tot_Minutes: Math.max(0, Math.round(calculateMinutes())),
+        Tot_Minutes: totalMinutes,
         Work_Status: apiStatusValue,
         Process_Id: Number(formData.Process_Id) === 1 ? 1 : 0,
         Parameters: parameters
       };
 
       const normalizedTicketStatus = isTicketClosed ? "closed" : ticketStatus?.trim().toLowerCase();
-      const normalizedWorkStatus = String(formData.Work_Status || "").trim().toLowerCase();
+      const isAlreadyClosed =
+        isTicketClosed ||
+        String(sourceData?.Ticket_Status || selectedPlan?.Ticket_Status || "").trim().toLowerCase() === "closed";
+      const isCurrentScheduleAlreadyCompleted =
+        Number(sourceData?.Sch_Status ?? selectedPlan?.Sch_Status ?? (sourceData as any)?.status ?? (selectedPlan as any)?.status) === 3 ||
+        Boolean(sourceData?.Sch_Comp_Date || selectedPlan?.Sch_Comp_Date || (sourceData as any)?.schCompDate || (selectedPlan as any)?.schCompDate);
       const isCurrentScheduleCompleted =
-        normalizedTicketStatus === "closed" || normalizedWorkStatus === "completed";
+        isTicketClosed || isAlreadyClosed ||
+        Number(apiStatusValue) === StatusMapping.displayToApi.Completed;
       const mappedScheduleStatus = isCurrentScheduleCompleted
         ? 3
         : normalizedTicketStatus === "pending"
@@ -1038,9 +1107,10 @@ const TodayTaskDialog: React.FC<Props> = ({
         sourceData?.Sch_Id ||
         ticketInfo?.T_Sch_Id;
 
-      let effectiveTicketStatus = isTicketClosed ? "Closed" : ticketStatus;
+      let effectiveTicketStatus = isAlreadyClosed
+        ? "Closed"
+        : normalizedTicketStatus === "closed" ? "in progress" : ticketStatus;
       let allTicketSchedulesCompleted = true;
-      let isMultiScheduleOrEmployeeTicket = false;
 
       if (isTicketSchedule && ticketInfo?.Ticket_Id && isCurrentScheduleCompleted) {
         const ticketIdNum = Number(ticketInfo.Ticket_Id);
@@ -1053,7 +1123,7 @@ const TodayTaskDialog: React.FC<Props> = ({
             ? `masters/tickets?companyId=${encodeURIComponent(compId)}&isAdmin=true`
             : "masters/tickets?isAdmin=true";
 
-          const [allSchRes, allSchEmpRes, allTicketsRes] = await Promise.allSettled([
+          const [allSchRes, allSchEmpRes, allTicketsRes, ticketTasksRes] = await Promise.allSettled([
             fetchLink<any>({
               address: "masters/projectSchedule/?page=1&limit=1000",
               method: "GET",
@@ -1066,6 +1136,11 @@ const TodayTaskDialog: React.FC<Props> = ({
             }),
             fetchLink<any>({
               address: ticketsAddr,
+              method: "GET",
+              bypassCache: true,
+            }),
+            fetchLink<any>({
+              address: `masters/ticketTasks?Ticket_Id=${ticketIdNum}`,
               method: "GET",
               bypassCache: true,
             }),
@@ -1083,6 +1158,9 @@ const TodayTaskDialog: React.FC<Props> = ({
           const schRows = extractRows(allSchRes);
           const schEmpRows = extractRows(allSchEmpRes);
           const ticketRows = extractRows(allTicketsRes);
+          const mappedTaskIds = new Set(
+            extractRows(ticketTasksRes).map((row) => Number(row.Task_Id)).filter((id) => id > 0)
+          );
 
           const tckRegex =
             ticketIdNum && !isNaN(ticketIdNum)
@@ -1090,14 +1168,14 @@ const TodayTaskDialog: React.FC<Props> = ({
               : null;
 
           const schedulesForTicket = schRows.filter((s: any) => {
+            const scheduleTaskId = Number(s?.Task_Id ?? s?.taskId);
+            if (mappedTaskIds.size > 0 && scheduleTaskId > 0 && !mappedTaskIds.has(scheduleTaskId)) return false;
             const sTicketId = Number(
               s?.Ticket_Id ?? s?.ticketId ?? s?.TicketId ?? s?.ticket_id ?? s?.Schedule_Ticket_Id
             );
             const sNo = String(s?.Sch_No ?? s?.schNo ?? "").trim();
-            return (
-              (ticketIdNum > 0 && sTicketId === ticketIdNum) ||
-              Boolean(tckRegex && sNo && tckRegex.test(sNo))
-            );
+            if (sTicketId > 0) return sTicketId === ticketIdNum;
+            return Boolean(tckRegex && sNo && tckRegex.test(sNo));
           });
 
           const matchingTicketRows = ticketRows.filter((t: any) => {
@@ -1129,9 +1207,6 @@ const TodayTaskDialog: React.FC<Props> = ({
               schToEmpIds.get(sId)!.add(eId);
             }
           }
-
-          isMultiScheduleOrEmployeeTicket =
-            schedulesForTicket.length > 1 || involvedEmpCount > 1;
 
           const completedScheduleIds = new Set<number>();
           if (currentSchIdNum) completedScheduleIds.add(currentSchIdNum);
@@ -1173,23 +1248,23 @@ const TodayTaskDialog: React.FC<Props> = ({
         }
       }
 
-      if (isTicketSchedule && isCurrentScheduleCompleted) {
-        if (!allTicketSchedulesCompleted) {
-          if (normalizedTicketStatus === "closed") {
-            effectiveTicketStatus = isTicketClosed ? "Closed" : "in progress";
-          }
-        } else if (normalizedTicketStatus === "closed" || isMultiScheduleOrEmployeeTicket) {
+      if (isTicketSchedule && (isCurrentScheduleCompleted || isAlreadyClosed || isTicketClosed)) {
+        if (isTicketClosed || isAlreadyClosed) {
           effectiveTicketStatus = "Closed";
+        } else if (allTicketSchedulesCompleted) {
+          effectiveTicketStatus = "Closed";
+        } else {
+          effectiveTicketStatus = "in progress";
         }
       }
 
-      if (isTicketClosed) {
+      if (isTicketClosed || isAlreadyClosed) {
         effectiveTicketStatus = "Closed";
       }
 
       if (isTicketSchedule) {
         if (ticketInfo?.Ticket_Id) payload.Ticket_Id = Number(ticketInfo.Ticket_Id);
-        if (effectiveTicketStatus) payload.Ticket_Status = isTicketClosed ? "Closed" : effectiveTicketStatus;
+        if (effectiveTicketStatus) payload.Ticket_Status = (isTicketClosed || isAlreadyClosed) ? "Closed" : effectiveTicketStatus;
         if (ticketInfo?.From_CompanyId) payload.From_CompanyId = Number(ticketInfo.From_CompanyId);
         if (ticketInfo?.To_CompanyId) payload.To_CompanyId = Number(ticketInfo.To_CompanyId);
       }
@@ -1219,32 +1294,31 @@ const TodayTaskDialog: React.FC<Props> = ({
 
       if (res?.success) {
         if (isTicketSchedule) {
-          try {
-            await fetchLink<any>({
-              address: "masters/tickets",
-              method: "PUT",
-              bodyData: {
-                Id: ticketInfo?.Ticket_Id ? Number(ticketInfo.Ticket_Id) : undefined,
-                Task_Id: formData.Task_Id && !isNaN(Number(formData.Task_Id)) ? Number(formData.Task_Id) : undefined,
-                Sch_Id: formData.Sch_Id && !isNaN(Number(formData.Sch_Id)) ? Number(formData.Sch_Id) : undefined,
-                Task_Name: formData.Task_Name || sourceData?.Task_Name || selectedPlan?.Task_Name || undefined,
-                Sch_No: selectedPlan?.Schedule_Sch_No || selectedPlan?.Sch_No || sourceData?.Schedule_Sch_No || sourceData?.Sch_No || undefined,
-                Status: isTicketClosed ? "Closed" : effectiveTicketStatus,
-                Ticket_Status: isTicketClosed ? "Closed" : effectiveTicketStatus,
-                Work_Status: formData.Work_Status,
-                Work_Done: formData.Work_Done,
-                From_CompanyId: ticketInfo?.From_CompanyId ? Number(ticketInfo.From_CompanyId) : undefined,
-                To_CompanyId: ticketInfo?.To_CompanyId ? Number(ticketInfo.To_CompanyId) : undefined
-              }
-            });
-            window.dispatchEvent(new Event("notification-update"));
-            window.dispatchEvent(new Event("notifications_updated"));
-          } catch (ticketErr) {
-            console.error("Error syncing ticket status:", ticketErr);
+          const ticketResult = await fetchLink<any>({
+            address: "masters/tickets",
+            method: "PUT",
+            bodyData: {
+              Id: ticketInfo?.Ticket_Id ? Number(ticketInfo.Ticket_Id) : undefined,
+              Task_Id: payload.Task_Id,
+              Sch_Id: payload.Sch_Id,
+              Task_Name: formData.Task_Name || sourceData?.Task_Name || selectedPlan?.Task_Name,
+              Sch_No: selectedPlan?.Schedule_Sch_No || selectedPlan?.Sch_No || sourceData?.Schedule_Sch_No || sourceData?.Sch_No,
+              Status: effectiveTicketStatus,
+              Ticket_Status: effectiveTicketStatus,
+              Work_Status: payload.Work_Status,
+              Work_Done: formData.Work_Done,
+              From_CompanyId: payload.From_CompanyId,
+              To_CompanyId: payload.To_CompanyId,
+            },
+          }).catch(() => null);
+          if (!ticketResult?.success) {
+            toast.error(ticketResult?.message || "Work was saved, but the ticket status could not be updated");
           }
+          window.dispatchEvent(new Event("notification-update"));
+          window.dispatchEvent(new Event("notifications_updated"));
 
-          if (mappedScheduleStatus !== null) {
-            const finalSchStatus = isTicketClosed ? 3 : mappedScheduleStatus;
+          if (mappedScheduleStatus !== null && !isCurrentScheduleAlreadyCompleted && !isTicketClosed && !isAlreadyClosed) {
+            const finalSchStatus = mappedScheduleStatus;
             if (targetSchId && !isNaN(Number(targetSchId))) {
               try {
                 await fetchLink<any>({
@@ -1259,6 +1333,24 @@ const TodayTaskDialog: React.FC<Props> = ({
               } catch (schErr) {
                 console.error("Error updating ticket schedule status:", schErr);
               }
+            }
+          }
+        } else {
+          const finalSchStatus = Number(formData.Process_Id) === 1 ? 3 : 1;
+          const targetSchIdNum = Number(targetSchId);
+          if (targetSchId && !isNaN(targetSchIdNum) && targetSchIdNum > 0) {
+            try {
+              await fetchLink<any>({
+                address: `masters/projectSchedule/${targetSchIdNum}/status`,
+                method: "PATCH",
+                bodyData: {
+                  status: finalSchStatus,
+                  Update_By: parseInt(loggedEmpId || "1")
+                }
+              });
+              window.dispatchEvent(new Event("refreshSchedules"));
+            } catch (schErr) {
+              console.error("Error updating schedule status:", schErr);
             }
           }
         }
@@ -1327,7 +1419,9 @@ const TodayTaskDialog: React.FC<Props> = ({
             gap={1}
           >
             <Typography variant="h6">
-              {isEditMode
+              {isTicketClosed
+                ? "View Work"
+                : isEditMode
                 ? "Edit Work"
                 : "Work Timer"}
             </Typography>
@@ -1501,7 +1595,7 @@ const TodayTaskDialog: React.FC<Props> = ({
             </Typography>
           </Grid>
 
-          <Grid size={{ xs: 12 }}>
+          {!isTicketSchedule && <Grid size={{ xs: 12 }}>
             <Typography
               fontWeight={600}
               gutterBottom
@@ -1540,9 +1634,9 @@ const TodayTaskDialog: React.FC<Props> = ({
                 Completed
               </MenuItem>
             </TextField>
-          </Grid>
+          </Grid>}
 
-          {isTicketSchedule && String(formData.Task_Name || "").trim().toUpperCase() !== "UN ASSIGNED WORK" && (
+          {isTicketSchedule && (
             <Grid size={{ xs: 12 }}>
               <Typography
                 fontWeight={600}
@@ -1580,6 +1674,10 @@ const TodayTaskDialog: React.FC<Props> = ({
                   Pending
                 </MenuItem>
 
+                <MenuItem value="In Progress">
+                  In Progress
+                </MenuItem>
+
                 <MenuItem value="Closed">
                   Closed
                 </MenuItem>
@@ -1602,7 +1700,7 @@ const TodayTaskDialog: React.FC<Props> = ({
               disabled={readOnly}
               value={extractTimeForInput(formData.Start_Time)}
               onChange={(e) => handleInputChange("Start_Time", e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
+              slotProps={{ htmlInput: { "aria-label": "Start Time" } }}
               error={
                 !!validationErrors.Start_Time
               }
@@ -1627,7 +1725,7 @@ const TodayTaskDialog: React.FC<Props> = ({
               disabled={readOnly}
               value={extractTimeForInput(formData.End_Time)}
               onChange={(e) => handleInputChange("End_Time", e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
+              slotProps={{ htmlInput: { "aria-label": "End Time" } }}
               error={
                 !!validationErrors.End_Time
               }
@@ -1635,6 +1733,10 @@ const TodayTaskDialog: React.FC<Props> = ({
                 validationErrors.End_Time
               }
             />
+          </Grid>
+
+          <Grid size={{ xs: 12 }}>
+            <Typography variant="body2">Total minutes: {totalMinutes}</Typography>
           </Grid>
 
           {taskParameters.map((param) => {
@@ -1740,12 +1842,6 @@ const TodayTaskDialog: React.FC<Props> = ({
                 Live Timer
               </Typography>
 
-              <Box mt={1}>
-                <Typography variant="body2">
-                  Total Minutes:{" "}
-                  {calculateMinutes()}
-                </Typography>
-              </Box>
             </Paper>
 
             <Box
@@ -1800,17 +1896,17 @@ const TodayTaskDialog: React.FC<Props> = ({
       <DialogActions
         sx={{
           p: 2,
-          justifyContent: "space-between"
+          justifyContent: isTicketClosed ? "flex-end" : "space-between"
         }}
       >
         <Button
           onClick={handleClose}
           disabled={loading}
         >
-          Cancel
+          {isTicketClosed ? "Close" : "Cancel"}
         </Button>
 
-        <Button
+        {!isTicketClosed && <Button
           onClick={handleSubmit}
           variant="contained"
           disabled={
@@ -1832,7 +1928,7 @@ const TodayTaskDialog: React.FC<Props> = ({
             : isEditMode
             ? "Update Work"
             : "Create Work"}
-        </Button>
+        </Button>}
       </DialogActions>
     </Dialog>
   );

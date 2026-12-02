@@ -19,6 +19,8 @@ export type projectscheduleData = {
   schEstEndTime: string;
   taskSchDuration: number | null;
   schStatus: number;
+  schCompDate?: string | null;
+  Sch_Comp_Date?: string | null;
   entryBy: number;
   entryDate: string;
   updateBy: number | null;
@@ -33,6 +35,8 @@ export type projectscheduleData = {
     planMonth: number | null;
     planDay: number | null;
   }>;
+  Ticket_Id?: number | null;
+  ticketId?: number | null;
 };
 
 // Sub-table data - Task Dates
@@ -86,12 +90,14 @@ export type projectscheduleCreateInput = {
   Sch_Est_End_Time: string;
   Task_Sch_Duaration?: number | null;
   Sch_Status: number;
+  Sch_Comp_Date?: Date | string | null;
   Entry_By: number;
   planDetails?: planDetailsType | null;
   selectedDays?: number[];
   specificDates?: string[];
   Project_Id?: number;
   Sch_Type?: number;  // 1=One-Time, 2=Repetitive
+  Ticket_Id?: number | string | null;
 };
 
 // For API requests - Main Schedule Update
@@ -112,12 +118,14 @@ export type projectscheduleUpdateInput = {
   Sch_Est_End_Time?: string;
   Task_Sch_Duaration?: number | null;
   Sch_Status?: number;
+  Sch_Comp_Date?: Date | string | null;
   Update_By: number;
   planDetails?: planDetailsType | null;
   selectedDays?: number[];
   specificDates?: string[];
   Sch_Type?: number;  // 1=One-Time, 2=Repetitive
   isExtension?: boolean;
+  Ticket_Id?: number | string | null;
 };
 
 // For sub-table Create (Task Dates)
@@ -203,7 +211,8 @@ export const emptyprojectschedule: projectscheduleCreateInput = {
   specificDates: [],
   Project_Id: 0,
   Sch_Type_Id: undefined,
-  Sch_Type: undefined  // User will select manually
+  Sch_Type: undefined,  // User will select manually
+  Ticket_Id: null
 };
 
 export const emptyprojectschedulesubtable: projectschedulesubtableCreateInput = {
