@@ -405,6 +405,8 @@ const EmpSchedulesMainPage: React.FC = () => {
       return filteredByTask.map((work: any) => ({
         ...work,
         Project_Name: schedule.projectName,
+        Sch_No: work.Sch_No || schedule.schNo,
+        Schedule_Sch_Status: schedule.schStatus,
         Schedule_Start_Date: schedule.schStartDate,
         Schedule_End_Date: schedule.schEndDate,
         Task_Name: schedule.taskName,
@@ -862,6 +864,7 @@ const EmpSchedulesMainPage: React.FC = () => {
         Task_Name: row.taskName,
         Schedule_Task_Sch_Timer_Based: row.taskSchTimerBased,
         Sch_No: row.schNo,
+        Sch_Status: row.schStatus,
         Project_Id: (row as any).Project_Id,
         Task_Type: row.taskType,
         Plan_Type: (row as any).planType,
@@ -1126,7 +1129,6 @@ const EmpSchedulesMainPage: React.FC = () => {
                   onOpenDialog={() => setFilterDialogOpen(true)}
                   onCloseDialog={() => setFilterDialogOpen(false)}
                   onSearch={() => {
-                    setFilterDialogOpen(false);
                     setTableResetKey((prev) => prev + 1);
                     handleSearch();
                   }}
@@ -1349,6 +1351,7 @@ const EmpSchedulesMainPage: React.FC = () => {
           Task_Name: selectedWork.Task_Name,
           Schedule_Task_Sch_Timer_Based: selectedWork.Schedule_Task_Sch_Timer_Based || 0,
           Sch_No: selectedWork.Sch_No,
+          Sch_Status: selectedWork.Schedule_Sch_Status,
           Project_Id: selectedWork.Project_Id,
           Task_Type: selectedWork.Task_Type,
           Sch_Start_Date: selectedWork.Schedule_Start_Date,

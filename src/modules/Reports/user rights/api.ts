@@ -64,35 +64,36 @@ export const postCheck = async (
 
     if (onFn) onFn();
     try {
-        const res = await fetchLink({
-            address: `configuration/appMenu/userRights`,
+        const userRightsAddress = 'configuration/appMenu/userRights';
+        const save = (address: string, bodyData: unknown) => fetchLink({
+            address,
             method: 'PUT',
-            bodyData: body,
-            headers: { 'Content-Type': 'application/json' }
+            bodyData,
+            headers: { 'Content-Type': 'application/json' },
         });
-        
-        let isOk = res && (res.success === true || (res as any).status === true || (res as any).status === 'success' || (res as any).status === 200);
-        if (!isOk) {
-            // Fallback attempt for userTypeBased if body contains UserTypeId
-            const isUserTypePayload = Array.isArray(body) && body.some((item: any) => item?.UserTypeId !== undefined || item?.User_Type_Id !== undefined);
-            if (isUserTypePayload) {
-                const fallbackRes = await fetchLink({
-                    address: `configuration/appMenu/userRights/userTypeBased`,
-                    method: 'PUT',
-                    bodyData: body,
-                    headers: { 'Content-Type': 'application/json' }
-                }).catch(() => null);
-                if (fallbackRes && (fallbackRes.success === true || (fallbackRes as any).status === true || (fallbackRes as any).status === 'success' || (fallbackRes as any).status === 200)) {
-                    isOk = true;
+        const succeeded = (res: any) =>
+            res?.success === true || res?.status === true || res?.status === 'success' || res?.status === 200;
+        const typeRows = Array.isArray(body)
+            ? body.filter(item => item.UserId == null && item.User == null && item.UserTypeId != null)
+            : [];
+        const userRows = typeRows.length ? body.filter((item: any) => !typeRows.includes(item)) : body;
+
+        if (typeRows.length) {
+            const typeResult = await save(`${userRightsAddress}/userTypeBased`, typeRows).catch(() => null);
+            if (!succeeded(typeResult)) {
+                const legacyResult = await save(userRightsAddress, typeRows);
+                if (!succeeded(legacyResult)) {
+                    toast.error(legacyResult?.message || 'Failed to update user type rights');
+                    return { success: false, message: legacyResult?.message };
                 }
             }
         }
-
-        if (!isOk) {
-           
-            toast.error((res as any)?.message || 'Failed to update rights');
-          
-            return { success: false, message: (res as any)?.message };
+        if (!Array.isArray(userRows) || userRows.length) {
+            const res = await save(userRightsAddress, userRows);
+            if (!succeeded(res)) {
+                toast.error(res?.message || 'Failed to update user rights');
+                return { success: false, message: res?.message };
+            }
         }
         return { success: true };
     
@@ -112,6 +113,7 @@ export const fetchUserRights = async (
 ) => {
     const res = await fetchLink({
         address: `configuration/appMenu/userRights/userBased?UserId=${userId}`,
+        bypassCache: true,
         loadingOn,
         loadingOff
     });
@@ -175,6 +177,7 @@ export const fetchUserTypeRights = async (
     try {
         const res = await fetchLink({
             address: `configuration/appMenu/userRights/userTypeBased?UserTypeId=${userTypeId}`,
+            bypassCache: true,
             loadingOn,
             loadingOff
         }).catch(() => null);
@@ -190,6 +193,7 @@ export const fetchUserTypeRights = async (
     try {
         const res2 = await fetchLink({
             address: `configuration/appMenu/userTypeRights?UserTypeId=${userTypeId}`,
+            bypassCache: true,
             loadingOn,
             loadingOff
         }).catch(() => null);

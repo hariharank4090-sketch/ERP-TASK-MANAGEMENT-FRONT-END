@@ -76,9 +76,9 @@ function App() {
     // ─── fetchMenuData ────────────────────────────────────────────────────────
     // ✅ FIX: not included in the useEffect dep array below to avoid infinite loops;
     //         instead we call it via a stable ref pattern using currentCompanyId.
-    const fetchMenuData = useCallback(async () => {
+    const fetchMenuData = useCallback(async (bypassCache = false) => {
         try {
-            const res = await getAppMenuData(loadingOn, loadingOff);
+            const res = await getAppMenuData(loadingOn, loadingOff, bypassCache);
             if (getFirstMenuPath(buildMenuTree(res)) === "/all") {
                 void import("./modules/Dashboard/All").catch(error => {
                     console.error("Dashboard preload failed", error);
@@ -127,6 +127,9 @@ function App() {
         }
 
         fetchMenuData();
+        const refreshMenuRights = () => { void fetchMenuData(true); };
+        window.addEventListener("menu-rights-updated", refreshMenuRights);
+        return () => window.removeEventListener("menu-rights-updated", refreshMenuRights);
         // ✅ NOTE: fetchMenuData is intentionally omitted from deps because it is
         //          re-created only when loadingOn/loadingOff change (which are stable
         //          useCallback refs). Adding it would cause an extra fetch on every

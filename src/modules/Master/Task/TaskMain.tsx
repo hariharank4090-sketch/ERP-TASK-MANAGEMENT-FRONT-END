@@ -1703,12 +1703,9 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
       const scheduleStart = toYMD(row.schStartDate);
       const scheduleEnd   = toYMD(row.schEndDate);
 
-      // Look up the full schedule in allProjectSchedules to get the taskDates that the backend omitted!
-      const fullSchedule = allProjectSchedules.find((s: any) => s.schId === row.schId || s.Sch_Id === row.schId);
-      
-      const taskDatesToUse = fullSchedule?.taskDates && fullSchedule.taskDates.length > 0 
-        ? fullSchedule.taskDates 
-        : (row.taskDates || []);
+      const taskDatesToUse = [...row.taskDates].sort((a, b) =>
+        toYMD(a.taskWorkDate).localeCompare(toYMD(b.taskWorkDate)),
+      );
 
       setCorrectionData({
         schId:       row.schId,
@@ -1733,7 +1730,6 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
       setSelectedScheduleId(row.schId);
       setAssignTaskOpen(true);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [allProjects],
   );
 
@@ -1804,10 +1800,14 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
 
   const handleProjectChange = useCallback(async (projectId: number) => fetchTasksForProject(projectId), [fetchTasksForProject]);
 
-  const handleAssignTaskSuccess = useCallback(() => {
-    const taskId = correctionData?.Task_Id || correctionData?.taskId;
-    if (taskId) refreshExpanded(Number(taskId));
-  }, [correctionData, refreshExpanded]);
+  const handleAssignTaskSuccess = useCallback(async () => {
+    const schedules = await getprojectschedule(
+      1, 1000, "Sch_Id", "DESC", undefined, undefined, undefined, undefined, true,
+    );
+    if (isMounted.current && schedules.data.length > 0) {
+      setAllProjectSchedules(schedules.data);
+    }
+  }, []);
 
   const formatDate = useCallback((d: string) => {
     if (!d) return "-";

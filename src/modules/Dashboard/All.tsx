@@ -3960,7 +3960,6 @@ const All = () => {
                   setAppliedEmployeeId(employeeIdFilter);
                   setAppliedFromDate(fromDateFilter);
                   setAppliedToDate(toDateFilter);
-                  setFilterDialogOpen(false);
                 }}
                 dialogOpen={filterDialogOpen}
                 onOpenDialog={handleOpenFilterDialog}

@@ -1686,7 +1686,6 @@ const MyList = () => {
       status: new Set(selections.status),
     });
     setTableResetKey((k) => k + 1);
-    setFilterModalOpen(false);
   };
 
   const resetFilters = () => {

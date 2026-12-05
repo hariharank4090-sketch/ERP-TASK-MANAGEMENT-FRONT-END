@@ -119,4 +119,3 @@ export const markNotificationsAsRead = (
     // ignore storage errors
   }
 };
-

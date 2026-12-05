@@ -1977,7 +1977,6 @@ const ProjectPlan: React.FC = () => {
                     )}
                   </div>
                   <DashboardTopFilterBar
-                    showTopButton={false}
                     useSlider={true}
                     dialogOpen={filterDialogOpen}
                     onOpenDialog={openFilterDialog}
@@ -2059,7 +2058,6 @@ const ProjectPlan: React.FC = () => {
                     )}
                   </div>
                   <DashboardTopFilterBar
-                    showTopButton={false}
                     useSlider={true}
                     dialogOpen={filterDialogOpen}
                     onOpenDialog={openFilterDialog}

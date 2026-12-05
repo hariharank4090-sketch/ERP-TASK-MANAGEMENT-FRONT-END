@@ -569,6 +569,29 @@ const ProjectMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }) => {
             >
               {/* Project-specific column filter inputs */}
               <Box display="flex" flexDirection="column" gap={2}>
+                <TextField
+                  size="small"
+                  label="Start Date"
+                  type="date"
+                  value={startDateFilter}
+                  onChange={(e) => {
+                    setStartDateFilter(e.target.value);
+                  }}
+                  InputLabelProps={{ shrink: true }}
+                  fullWidth
+                />
+                <TextField
+                  size="small"
+                  label="End Date"
+                  type="date"
+                  value={endDateFilter}
+                  onChange={(e) => {
+                    setEndDateFilter(e.target.value);
+                  }}
+                  InputLabelProps={{ shrink: true }}
+                  fullWidth
+                />
+
                 <FormControl size="small" fullWidth>
                   <InputLabel id="project-name-dialog-filter-label">Project Name</InputLabel>
                   <SearchableSelect
@@ -729,28 +752,6 @@ const ProjectMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }) => {
                     searchPlaceholder="Search project head..."
                   />
                 </FormControl>
-                <TextField
-                  size="small"
-                  label="Start Date"
-                  type="date"
-                  value={startDateFilter}
-                  onChange={(e) => {
-                    setStartDateFilter(e.target.value);
-                  }}
-                  InputLabelProps={{ shrink: true }}
-                  fullWidth
-                />
-                <TextField
-                  size="small"
-                  label="End Date"
-                  type="date"
-                  value={endDateFilter}
-                  onChange={(e) => {
-                    setEndDateFilter(e.target.value);
-                  }}
-                  InputLabelProps={{ shrink: true }}
-                  fullWidth
-                />
                 <FormControl size="small" fullWidth>
                   <InputLabel id="project-status-dialog-filter-label">Status</InputLabel>
                   <SearchableSelect

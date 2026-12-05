@@ -830,20 +830,6 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
                 fontWeight={800}
                 sx={{ letterSpacing: 0.5, display: "block", mb: 0.5, fontSize: "0.75rem" }}
               >
-                CATEGORY
-              </Typography>
-              <Typography variant="body1" fontWeight={700} color="#4a3b2c" sx={{ fontSize: "0.95rem" }}>
-                {ticket.categoryName}
-              </Typography>
-            </Grid>
-
-            <Grid item xs={12} sm={6}>
-              <Typography
-                variant="caption"
-                color="#8c7b6c"
-                fontWeight={800}
-                sx={{ letterSpacing: 0.5, display: "block", mb: 0.5, fontSize: "0.75rem" }}
-              >
                 PRIORITY
               </Typography>
               <Chip

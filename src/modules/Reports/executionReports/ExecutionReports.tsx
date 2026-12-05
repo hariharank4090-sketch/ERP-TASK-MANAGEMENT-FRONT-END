@@ -1299,7 +1299,6 @@ const ProjectMasterPage: React.FC<PageProps> = ({ loadingOn, loadingOff }) => {
             <TopFilterBar
               onSearch={() => {
                 handleSearchButtonClick();
-                setFilterDialogOpen(false);
               }}
               dialogOpen={filterDialogOpen}
               onOpenDialog={() => setFilterDialogOpen(true)}

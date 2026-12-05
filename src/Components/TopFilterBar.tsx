@@ -7,10 +7,11 @@ import {
   Tooltip,
   TextField,
 } from '@mui/material';
-import { FilterList, RotateLeft } from '@mui/icons-material';
+import { RotateLeft } from '@mui/icons-material';
 import SearchableSelect from './SearchableSelect';
 import AppDialog from './appDialog';
 import FilterSideSlider from './FilterSideSlider';
+import FilterButton from './FilterButton';
 
 export type StatusFilter = "ALL" | "ACTIVE" | "INACTIVE";
 
@@ -58,6 +59,7 @@ export interface DashboardTopFilterBarProps {
   filterButtonSx?: any;
   useSlider?: boolean;
   showTopButton?: boolean;
+  showPanel?: boolean;
   closeOnSearch?: boolean;
 }
 
@@ -151,9 +153,10 @@ const DashboardTopFilterBar: React.FC<DashboardTopFilterBarProps> = ({
   numEq,
   children,
   filterButtonSx,
-  useSlider = false,
+  useSlider = true,
   showTopButton = true,
-  closeOnSearch = true,
+  showPanel = true,
+  closeOnSearch = false,
 }) => {
   const employeeActiveProjectIds = React.useMemo(() => {
     if (employeeIdFilter === "ALL") return null;
@@ -328,6 +331,46 @@ const DashboardTopFilterBar: React.FC<DashboardTopFilterBarProps> = ({
 
   const renderFilterInputs = (isInDialog: boolean = false) => (
     <>
+      {/* From Date filter */}
+      {showDateFilters && (
+        <FormControl size="small" sx={{ minWidth: isInDialog ? "100%" : 140 }}>
+          <TextField
+            label="From Date"
+            type="date"
+            value={fromDateFilter || ''}
+            onChange={(e) => setFromDateFilter && setFromDateFilter(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            size="small"
+            sx={{
+              backgroundColor: "#fff",
+              "& .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
+              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#b88a4f" },
+              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
+            }}
+          />
+        </FormControl>
+      )}
+
+      {/* To Date filter */}
+      {showDateFilters && (
+        <FormControl size="small" sx={{ minWidth: isInDialog ? "100%" : 140 }}>
+          <TextField
+            label="To Date"
+            type="date"
+            value={toDateFilter || ''}
+            onChange={(e) => setToDateFilter && setToDateFilter(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            size="small"
+            sx={{
+              backgroundColor: "#fff",
+              "& .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
+              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#b88a4f" },
+              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
+            }}
+          />
+        </FormControl>
+      )}
+
       {/* Project Status filter */}
       <FormControl size="small" sx={{ minWidth: isInDialog ? "100%" : 130 }}>
         <InputLabel id="project-isactive-filter-label" sx={{ fontSize: "0.85rem" }}>
@@ -555,76 +598,13 @@ const DashboardTopFilterBar: React.FC<DashboardTopFilterBarProps> = ({
         />
       </FormControl>
 
-      {/* From Date filter */}
-      {showDateFilters && (
-        <FormControl size="small" sx={{ minWidth: isInDialog ? "100%" : 140 }}>
-          <TextField
-            label="From Date"
-            type="date"
-            value={fromDateFilter || ''}
-            onChange={(e) => setFromDateFilter && setFromDateFilter(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            size="small"
-            sx={{
-              backgroundColor: "#fff",
-              "& .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
-              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#b88a4f" },
-              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
-            }}
-          />
-        </FormControl>
-      )}
-
-      {/* To Date filter */}
-      {showDateFilters && (
-        <FormControl size="small" sx={{ minWidth: isInDialog ? "100%" : 140 }}>
-          <TextField
-            label="To Date"
-            type="date"
-            value={toDateFilter || ''}
-            onChange={(e) => setToDateFilter && setToDateFilter(e.target.value)}
-            InputLabelProps={{ shrink: true }}
-            size="small"
-            sx={{
-              backgroundColor: "#fff",
-              "& .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
-              "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#b88a4f" },
-              "&.Mui-focused .MuiOutlinedInput-notchedOutline": { borderColor: "#c99f65" },
-            }}
-          />
-        </FormControl>
-      )}
     </>
   );
 
   return (
     <>
       {showTopButton && (
-        <Tooltip title="Filter Options">
-          <IconButton
-            onClick={onOpenDialog}
-            sx={{
-              color: "#000000",
-              border: "1.5px solid #000000",
-              backgroundColor: "#ffffff",
-              width: 36,
-              height: 36,
-              padding: 0,
-              alignSelf: "center",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              "&:hover": {
-                backgroundColor: "#f5f5f5",
-                border: "1.5px solid #000000",
-              },
-              boxShadow: "0 1px 3px rgba(0,0,0,0.12)",
-              ...filterButtonSx
-            }}
-          >
-            <FilterList sx={{ fontSize: (filterButtonSx?.iconFontSize ?? 20), color: (filterButtonSx?.iconColor ?? "#000000") }} />
-          </IconButton>
-        </Tooltip>
+        <FilterButton onClick={onOpenDialog} filterButtonSx={filterButtonSx} />
       )}
 
       {onReset && (
@@ -654,14 +634,13 @@ const DashboardTopFilterBar: React.FC<DashboardTopFilterBarProps> = ({
         </Tooltip>
       )}
 
-      {useSlider ? (
+      {showPanel && (useSlider ? (
         <FilterSideSlider
           open={dialogOpen}
-          onOpen={onOpenDialog}
           onClose={onCloseDialog}
           title="Filter Options"
           onSubmit={handleApplyFilter}
-          submitText="SEARCH"
+          submitText="APPLY"
           closeText="CANCEL"
         >
           {children ? children : renderFilterInputs(true)}
@@ -672,7 +651,7 @@ const DashboardTopFilterBar: React.FC<DashboardTopFilterBarProps> = ({
           onClose={onCloseDialog}
           title="Filter Options"
           onSubmit={handleApplyFilter}
-          submitText="SEARCH"
+          submitText="APPLY"
           closeText="CANCEL"
           maxWidth="xs"
           fullWidth
@@ -680,7 +659,7 @@ const DashboardTopFilterBar: React.FC<DashboardTopFilterBarProps> = ({
         >
           {children ? children : renderFilterInputs(true)}
         </AppDialog>
-      )}
+      ))}
     </>
   );
 };

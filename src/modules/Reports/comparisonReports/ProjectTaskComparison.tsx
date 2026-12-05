@@ -1113,7 +1113,6 @@ const MyList = () => {
     setAppliedToDateFilter(toDateFilter);
     setAppliedViewFilter(viewFilter);
     loadData(false, fromDateFilter, toDateFilter, viewFilter);
-    setFilterDialogOpen(false);
   }, [projectFilter, employeeFilter, taskTypeFilter, taskFilter, fromDateFilter, toDateFilter, viewFilter, loadData]);
 
   const handleReset = useCallback(() => {
@@ -1394,6 +1393,19 @@ const MyList = () => {
       if (matchedExecutedSet.has(exTask)) return;
       const date = getDateOnly(exTask.Work_Dt || exTask.workDate || exTask.Work_Date);
       if (!date) return;
+      const masterSch = scheduleBySchId.get(String(exTask.Sch_Id ?? "").trim());
+      const isTicketSchedule =
+        Number(exTask.Ticket_Id || exTask.Schedule_Ticket_Id || masterSch?.Ticket_Id || masterSch?.ticketId) > 0 ||
+        /TCK-\d+/i.test(String(exTask.Schedule_Sch_No || masterSch?.Sch_No || masterSch?.schNo || ""));
+      const assignedStart = isTicketSchedule
+        ? masterSch?.Sch_Est_Start_Time || masterSch?.schEstStartTime || exTask.Sch_Est_Start_Time || null
+        : null;
+      const assignedEnd = isTicketSchedule
+        ? masterSch?.Sch_Est_End_Time || masterSch?.schEstEndTime || exTask.Sch_Est_End_Time || null
+        : null;
+      const assignedStatus = isTicketSchedule
+        ? assignedStatusConfig[Number(masterSch?.Sch_Status ?? masterSch?.schStatus)]
+        : undefined;
       const exStat = getExecutedBadge(exTask.Work_Status);
       const rawStart = exTask.Start_Time || exTask.Sch_Est_Start_Time;
       const isTimerRunning =
@@ -1422,11 +1434,11 @@ const MyList = () => {
         taskTypeName: exTask.Task_Type || exTask.taskDetails?.Task_Type || "",
         projectId: exTask.Project_Id || exTask.taskDetails?.Project_Id || null,
 
-        assignedStartTime: "-",
-        assignedEndTime: "-",
-        assignedDuration: "-",
-        assignedStatus: "-",
-        assignedStatusClass: "",
+        assignedStartTime: assignedStart ? formatTime(assignedStart) : "-",
+        assignedEndTime: assignedEnd ? formatTime(assignedEnd) : "-",
+        assignedDuration: assignedStart && assignedEnd ? calculateDuration(assignedStart, assignedEnd) : "-",
+        assignedStatus: assignedStatus?.label ?? "-",
+        assignedStatusClass: assignedStatus?.class ?? "",
 
         executedStartTime: start,
         executedEndTime: end,
@@ -1437,9 +1449,9 @@ const MyList = () => {
         rawStartTime: rawStart,
         rawEndTime: rawEnd,
         rawWorkDate: date,
-        rawAssignedStartTime: null,
-        rawAssignedEndTime: null,
-        rawAssignedDate: null,
+        rawAssignedStartTime: assignedStart,
+        rawAssignedEndTime: assignedEnd,
+        rawAssignedDate: assignedStart || assignedEnd ? date : null,
       });
     });
 
@@ -2821,6 +2833,48 @@ const MyList = () => {
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2, pt: 1 }}>
       <Box>
         <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, display: "block" }}>
+          From Date
+        </Typography>
+        <TextField
+          type="date"
+          fullWidth
+          size="small"
+          value={fromDateFilter}
+          onChange={e => setFromDateFilter(e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          sx={{
+            "& .MuiInputBase-root": {
+              height: "38px",
+              fontSize: "0.9rem",
+              backgroundColor: "white"
+            }
+          }}
+        />
+      </Box>
+
+      <Box>
+        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, display: "block" }}>
+          To Date
+        </Typography>
+        <TextField
+          type="date"
+          fullWidth
+          size="small"
+          value={toDateFilter}
+          onChange={e => setToDateFilter(e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          sx={{
+            "& .MuiInputBase-root": {
+              height: "38px",
+              fontSize: "0.9rem",
+              backgroundColor: "white"
+            }
+          }}
+        />
+      </Box>
+
+      <Box>
+        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, display: "block" }}>
           Display Format
         </Typography>
         <SearchableSelect
@@ -2964,48 +3018,6 @@ const MyList = () => {
             "& .MuiSelect-select": { 
               padding: "8px 12px",
               fontSize: "0.9rem"
-            }
-          }}
-        />
-      </Box>
-
-      <Box>
-        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, display: "block" }}>
-          From Date
-        </Typography>
-        <TextField
-          type="date"
-          fullWidth
-          size="small"
-          value={fromDateFilter}
-          onChange={e => setFromDateFilter(e.target.value)}
-          InputLabelProps={{ shrink: true }}
-          sx={{
-            "& .MuiInputBase-root": {
-              height: "38px",
-              fontSize: "0.9rem",
-              backgroundColor: "white"
-            }
-          }}
-        />
-      </Box>
-
-      <Box>
-        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, display: "block" }}>
-          To Date
-        </Typography>
-        <TextField
-          type="date"
-          fullWidth
-          size="small"
-          value={toDateFilter}
-          onChange={e => setToDateFilter(e.target.value)}
-          InputLabelProps={{ shrink: true }}
-          sx={{
-            "& .MuiInputBase-root": {
-              height: "38px",
-              fontSize: "0.9rem",
-              backgroundColor: "white"
             }
           }}
         />

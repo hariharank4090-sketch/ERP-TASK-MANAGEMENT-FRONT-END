@@ -250,7 +250,7 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
   const [selectedId,       setSelectedId]        = useState<number | null>(null);
   const [dialogType,       setDialogType]        = useState<"create" | "edit" | "view" | "delete" | null>(null);
   const [error,            setError]             = useState<string | null>(null);
-  const [,          setLoading]           = useState(false);
+  const [loading,          setLoading]           = useState(true);
 
   const [filteredTasks,      setFilteredTasks]      = useState<taskDropdown[]>([]);
   const [taskTypes,          setTaskTypes]          = useState<taskTypeDropdown[]>([]);
@@ -606,15 +606,13 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
 
       // Start assign-employee count fetch in parallel (reuses warm dashboard cache when available)
       const hasEmpApi = Object.prototype.hasOwnProperty.call(AllApi, "getDashboardProjectScheduleEmp");
-      const empCountPromise = hasEmpApi
-        ? AllApi.getDashboardProjectScheduleEmp(forceRefresh)
-            .then((empList) => {
-              const map = buildEmpCountMap(empList || []);
-              setEmpCountMap(map);
-              return map;
-            })
-            .catch(() => empCountMap)
-        : Promise.resolve(empCountMap);
+      if (hasEmpApi) {
+        void AllApi.getDashboardProjectScheduleEmp(forceRefresh)
+          .then((empList) => setEmpCountMap(buildEmpCountMap(empList || [])))
+          .catch(() => {
+            // Keep the existing counts if the request fails.
+          });
+      }
 
       const hasSyncCache = Object.prototype.hasOwnProperty.call(ProjectScheduleApi, "getCachedProjectSchedulesSync");
       const hasWarmCache = !forceRefresh && hasSyncCache && Boolean(ProjectScheduleApi.getCachedProjectSchedulesSync());
@@ -650,14 +648,13 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
             .then((quickRes) => {
               if (!fullResolved && quickRes?.data && quickRes.data.length > 0) {
                 setSchedules(quickRes.data as ProjectScheduleDisplay[]);
-                setLoading(false);
               }
             })
             .catch(() => {
               // Ignore quick-preview errors; fullPromise handles error reporting
             });
 
-      const [result] = await Promise.all([fullPromise, empCountPromise]);
+      const result = await fullPromise;
       fullResolved = true;
       void quickPromise;
       const schedulesData = result.data as ProjectScheduleDisplay[];
@@ -673,7 +670,7 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
 
   useEffect(() => {
     // Run schedule table + assign employee count FIRST; defer dialog dropdowns slightly so they never contend on mount
-    void fetchSchedulesList(false).finally(() => {
+    void fetchSchedulesList(true).finally(() => {
       startTransition(() => {
         void fetchDropdownData();
       });
@@ -1037,7 +1034,10 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
       2: { label: "Pending",   color: "warning" },
       3: { label: "Completed", color: "success" },
     };
-    const s = map[status] || { label: "Unknown", color: "default" };
+    const s = map[status] || {
+      label: loading ? "Loading…" : "Unknown",
+      color: "default",
+    };
     return <Chip label={s.label} color={s.color} size="small" sx={{ fontSize: "0.75rem", height: "24px" }} />;
   };
 
@@ -1092,6 +1092,7 @@ const ProjectSchedulesMainPage: React.FC<ProjectSchedulesMainPageProps> = ({ loa
         headerTitle="Project Schedule Master"
         EnableSerialNumber
         dataArray={filteredSchedules}
+        emptyMessage={loading ? "Loading project schedules…" : undefined}
         headerActions={
           <Box display="flex" alignItems="center" gap={1}>
             <TopFilterBar

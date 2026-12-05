@@ -2,6 +2,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   Button,
+  Checkbox,
+  FormControlLabel,
   TextField,
   Box,
   Alert,
@@ -18,6 +20,8 @@ import { toast } from "react-toastify";
 import { fetchLink } from "../../../Components/customFetch";
 import SearchableSelect from "../../../Components/SearchableSelect";
 import AppDialog from "../../../Components/appDialog";
+import { useScheduleTicket } from "../../workMaster/useScheduleTicket";
+import { prepareScheduleWorkStatus, syncScheduleWorkStatus } from "../../workMaster/scheduleWorkStatus";
 
 const WORK_API = "masters/workMaster";
 const TASK_PARAM_API = "masters/taskParameterDetails";
@@ -70,6 +74,10 @@ const TodayTaskDialog: React.FC<Props> = ({
 
   const sourceData = isEditMode && existingWork ? existingWork : selectedPlan;
   const isTimerBased = Number(sourceData?.Schedule_Task_Sch_Timer_Based) === 1;
+
+  const { isTicketSchedule, checkingTicketStatus, ticketInfo, ticketStatus, setTicketStatus, isTicketClosed } =
+    useScheduleTicket(open, sourceData, selectedPlan);
+  const readOnly = checkingTicketStatus || isTicketClosed;
 
   const [loading, setLoading] = useState(false);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -275,16 +283,19 @@ const TodayTaskDialog: React.FC<Props> = ({
   }, [sourceData, loggedEmpId, todayDate, open, isEditMode]);
 
   useEffect(() => {
+    let active = true;
     const fetchTaskParameters = async () => {
-      if (!sourceData?.Task_Id || !open) return;
+      if (!open || checkingTicketStatus || !sourceData?.Task_Id) return;
       try {
         const response = await fetchLink<any>({
           address: `${TASK_PARAM_API}?page=1&limit=100`,
           method: "GET"
         });
-        if (response?.success && response?.data) {
+        if (!active) return;
+
+        if (response?.success && Array.isArray(response.data)) {
           const taskParams = response.data.filter(
-            (param: TaskParameter) => param.Task_Id === String(sourceData.Task_Id)
+            (param: TaskParameter) => String(param.Task_Id) === String(sourceData.Task_Id)
           );
           setTaskParameters(taskParams);
           // eslint-disable-next-line prefer-const
@@ -328,7 +339,7 @@ const TodayTaskDialog: React.FC<Props> = ({
               }
             }
 
-            initialValues[`param_${param.Param_Id}`] = existingValue || param.Default_Value || "";
+            initialValues[`param_${param.Param_Id}`] = existingValue || (isTicketSchedule ? "" : param.Default_Value || "");
           });
           setParamValues(initialValues);
         }
@@ -338,8 +349,9 @@ const TodayTaskDialog: React.FC<Props> = ({
       }
     };
     fetchTaskParameters();
+    return () => { active = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceData?.Task_Id, open]);
+  }, [sourceData?.Task_Id, open, checkingTicketStatus, isTicketSchedule]);
 
   const handleStart = () => {
     if (isRunning) return;
@@ -504,7 +516,7 @@ const TodayTaskDialog: React.FC<Props> = ({
 
     const parameters: WorkParameter[] = taskParameters.map((param) => ({
       Param_Id: Number(param.Param_Id),
-      Default_Value: param.Default_Value != null ? String(param.Default_Value) : null,
+      Default_Value: !isTicketSchedule && param.Default_Value != null ? String(param.Default_Value) : null,
       Current_Value: paramValues[`param_${param.Param_Id}`] != null ? String(paramValues[`param_${param.Param_Id}`]) : null
     }));
 
@@ -531,7 +543,7 @@ const TodayTaskDialog: React.FC<Props> = ({
       if (totalMinutes > 0) payload.Tot_Minutes = totalMinutes;
     }
 
-    if (formData.Process_Id && formData.Process_Id !== "") {
+    if (formData.Process_Id != null && formData.Process_Id !== "") {
       payload.Process_Id = parseInt(formData.Process_Id);
     }
 
@@ -545,7 +557,7 @@ const TodayTaskDialog: React.FC<Props> = ({
 
     const parameters: WorkParameter[] = taskParameters.map((param) => ({
       Param_Id: Number(param.Param_Id),
-      Default_Value: param.Default_Value != null ? String(param.Default_Value) : null,
+      Default_Value: !isTicketSchedule && param.Default_Value != null ? String(param.Default_Value) : null,
       Current_Value: paramValues[`param_${param.Param_Id}`] != null ? String(paramValues[`param_${param.Param_Id}`]) : null
     }));
 
@@ -571,7 +583,7 @@ const TodayTaskDialog: React.FC<Props> = ({
       if (totalMinutes > 0) payload.Tot_Minutes = totalMinutes;
     }
 
-    if (formData.Process_Id && formData.Process_Id !== "") {
+    if (formData.Process_Id != null && formData.Process_Id !== "") {
       payload.Process_Id = parseInt(formData.Process_Id);
     }
 
@@ -579,7 +591,7 @@ const TodayTaskDialog: React.FC<Props> = ({
   };
 
   const handleSubmit = async () => {
-    if (loading || (isTimerBased && isRunning)) {
+    if (readOnly || loading || (isTimerBased && isRunning)) {
       return;
     }
     if (!validateForm()) {
@@ -591,6 +603,18 @@ const TodayTaskDialog: React.FC<Props> = ({
     setSubmitError(null);
 
     try {
+      const payload = isEditMode ? buildUpdatePayload() : buildCreatePayload(selectedEmployees[0]);
+      if (isTicketSchedule) {
+        payload.Work_Status = ticketStatus === "Closed" ? 3 : ticketStatus === "In Progress" ? 2 : 1;
+      }
+
+      const scheduleContext = { payload, sourceData, selectedPlan, ticketInfo, ticketStatus, isTicketSchedule, isTicketClosed, taskName: formData.Task_Name };
+      const scheduleStatus = await prepareScheduleWorkStatus(scheduleContext);
+      const planScheduleStatus = Number(formData.Process_Id) === 1 ? 3 : 1;
+      const ticketRemainsOpen = isTicketSchedule && scheduleStatus.isCurrentScheduleCompleted &&
+        !scheduleStatus.allTicketSchedulesCompleted;
+      const completionMessage = "Schedule completed. Ticket will close once all assigned schedules are completed.";
+
       if (isEditMode) {
         // PUT /masters/workMaster/:SNo  — update by SNo (primary key)
         if (!formData.SNo) {
@@ -599,7 +623,6 @@ const TodayTaskDialog: React.FC<Props> = ({
           return;
         }
 
-        const payload = buildUpdatePayload();
         console.log("PUT payload:", JSON.stringify(payload, null, 2));
 
         const response = await fetchLink<any>({
@@ -609,7 +632,8 @@ const TodayTaskDialog: React.FC<Props> = ({
         });
 
         if (response?.success) {
-          toast.success("Work updated successfully!");
+          await syncScheduleWorkStatus(scheduleContext, scheduleStatus, loggedEmpId, planScheduleStatus);
+          toast.success(ticketRemainsOpen ? completionMessage : "Work updated successfully!");
           onSuccess?.();
           onClose?.();
         } else {
@@ -626,14 +650,17 @@ const TodayTaskDialog: React.FC<Props> = ({
         const errors: string[] = [];
 
         for (const empId of selectedEmployees) {
-          const payload = buildCreatePayload(empId);
-          console.log(`POST payload for emp ${empId}:`, JSON.stringify(payload, null, 2));
+          const employeePayload = {
+            ...payload,
+            Emp_Id: empId,
+          };
+          console.log(`POST payload for emp ${empId}:`, JSON.stringify(employeePayload, null, 2));
 
           try {
             const response = await fetchLink<any>({
               address: WORK_API,
               method: "POST",
-              bodyData: payload
+              bodyData: employeePayload
             });
 
             if (response?.success) {
@@ -652,7 +679,8 @@ const TodayTaskDialog: React.FC<Props> = ({
         }
 
         if (successCount > 0 && failedCount === 0) {
-          toast.success(`Work saved successfully for ${successCount} employee(s)!`);
+          await syncScheduleWorkStatus(scheduleContext, scheduleStatus, loggedEmpId, planScheduleStatus);
+          toast.success(ticketRemainsOpen ? completionMessage : `Work saved successfully for ${successCount} employee(s)!`);
           onSuccess?.();
           onClose?.();
         } else if (successCount > 0 && failedCount > 0) {
@@ -695,9 +723,10 @@ const TodayTaskDialog: React.FC<Props> = ({
       open={open}
       onClose={handleClose}
       title={isEditMode ? "Edit Work" : "Work Timer"}
-      onSubmit={handleSubmit}
+      onSubmit={isTicketClosed ? undefined : handleSubmit}
+      disableSubmit={readOnly || loading}
       submitText={loading ? "Saving..." : isEditMode ? "Update" : "Save"}
-      closeText="Cancel"
+      closeText={isTicketClosed ? "Close" : "Cancel"}
       maxWidth="sm"
       fullWidth
       PaperPropsSx={{ zoom: 0.75 }}
@@ -712,6 +741,18 @@ const TodayTaskDialog: React.FC<Props> = ({
         <Grid size={{ xs: 12 }}>
           <Typography fontWeight={600} gutterBottom>Task Name</Typography>
           <TextField fullWidth value={formData.Task_Name} disabled size="small" />
+          {formData.Sch_Id && (
+            <FormControlLabel
+              disabled={readOnly}
+              label="Task Process"
+              control={
+                <Checkbox
+                  checked={Number(formData.Process_Id) === 1}
+                  onChange={(e) => handleInputChange("Process_Id", e.target.checked ? 1 : 0)}
+                />
+              }
+            />
+          )}
         </Grid>
 
         <Grid size={{ xs: 12 }}>
@@ -732,13 +773,13 @@ const TodayTaskDialog: React.FC<Props> = ({
                       key={value}
                       label={getEmployeeName(value)}
                       size="small"
-                      onDelete={() => handleRemoveEmployee(value)}
+                      onDelete={readOnly ? undefined : () => handleRemoveEmployee(value)}
                       onMouseDown={(e) => e.stopPropagation()}
                     />
                   ))}
                 </Box>
               )}
-              disabled={loadingEmployees}
+              disabled={readOnly || loadingEmployees}
               searchPlaceholder="Search employees..."
               options={employees.map((employee) => ({
                 value: employee.Emp_Id,
@@ -770,6 +811,7 @@ const TodayTaskDialog: React.FC<Props> = ({
           </Typography>
           <TextField
             fullWidth
+            disabled={readOnly}
             multiline
             rows={2}
             value={formData.Work_Done}
@@ -783,6 +825,7 @@ const TodayTaskDialog: React.FC<Props> = ({
         <Grid size={{ xs: 12 }}>
           <Typography fontWeight={600} gutterBottom>Work Date</Typography>
           <TextField
+            disabled={readOnly}
             type="date"
             fullWidth
             size="small"
@@ -795,6 +838,7 @@ const TodayTaskDialog: React.FC<Props> = ({
         <Grid size={{ xs: 6 }}>
           <Typography fontWeight={600} gutterBottom>Start Time</Typography>
           <TextField
+            disabled={readOnly}
             type="time"
             fullWidth
             size="small"
@@ -807,6 +851,7 @@ const TodayTaskDialog: React.FC<Props> = ({
         <Grid size={{ xs: 6 }}>
           <Typography fontWeight={600} gutterBottom>End Time</Typography>
           <TextField
+            disabled={readOnly}
             type="time"
             fullWidth
             size="small"
@@ -817,17 +862,26 @@ const TodayTaskDialog: React.FC<Props> = ({
         </Grid>
 
         <Grid size={{ xs: 12 }}>
-          <Typography fontWeight={600} gutterBottom>Work Status</Typography>
+          <Typography fontWeight={600} gutterBottom>{isTicketSchedule ? "Ticket Status" : "Work Status"}</Typography>
           <FormControl fullWidth>
             <SearchableSelect
-              value={formData.Work_Status}
-              onChange={(e) => handleInputChange("Work_Status", e.target.value)}
+              disabled={readOnly}
+              value={isTicketSchedule ? (isTicketClosed ? "Closed" : ticketStatus) : formData.Work_Status}
+              onChange={(e) => {
+                if (isTicketSchedule) {
+                  setTicketStatus(String(e.target.value));
+                } else {
+                  handleInputChange("Work_Status", e.target.value);
+                }
+              }}
               searchPlaceholder="Search status..."
-              options={[
-                { value: "Pending", label: "Pending" },
-                { value: "In Progress", label: "In Progress" },
-                { value: "Completed", label: "Completed" }
-              ]}
+              options={isTicketSchedule
+                ? ["Assigned", "New", "Pending", "In Progress", "Closed"].map((status) => ({ value: status, label: status }))
+                : [
+                    { value: "Pending", label: "Pending" },
+                    { value: "In Progress", label: "In Progress" },
+                    { value: "Completed", label: "Completed" },
+                  ]}
             />
           </FormControl>
         </Grid>
@@ -840,6 +894,7 @@ const TodayTaskDialog: React.FC<Props> = ({
             <TextField
               fullWidth
               size="small"
+              disabled={readOnly}
               type={getInputType(param.Para_Display_Name)}
               value={paramValues[`param_${param.Param_Id}`] || ""}
               onChange={(e) => handleParamChange(param, e.target.value)}
@@ -860,6 +915,7 @@ const TodayTaskDialog: React.FC<Props> = ({
           <Box display="flex" justifyContent="center" gap={2} mt={3}>
             {!isRunning ? (
               <Button
+                disabled={readOnly}
                 onClick={handleStart}
                 variant="contained"
                 sx={{ width: 120, height: 120, borderRadius: "50%" }}
@@ -868,6 +924,7 @@ const TodayTaskDialog: React.FC<Props> = ({
               </Button>
             ) : (
               <Button
+                disabled={readOnly}
                 onClick={handleStop}
                 variant="contained"
                 sx={{ width: 120, height: 120, borderRadius: "50%", bgcolor: "#f44336" }}

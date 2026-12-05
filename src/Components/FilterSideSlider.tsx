@@ -6,9 +6,10 @@ import {
   IconButton,
   Button,
   Divider,
-  Tooltip,
   FormControl,
   TextField,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
 import SearchableSelect from "./SearchableSelect";
@@ -16,16 +17,15 @@ import SearchableSelect from "./SearchableSelect";
 export interface FilterSideSliderProps {
   open: boolean;
   onClose: () => void;
-  onOpen?: () => void;
   title?: string;
   onSubmit?: () => void;
+  submitDisabled?: boolean;
   onReset?: () => void;
   submitText?: string;
   closeText?: string;
   resetText?: string;
   children?: React.ReactNode;
   width?: number | string;
-  showSideArrowTab?: boolean;
   inline?: boolean;
 }
 
@@ -40,6 +40,46 @@ const DefaultFilterContent: React.FC = () => {
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      {/* From Date */}
+      <FormControl size="small" fullWidth>
+        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, color: "#64748b" }}>
+          From Date
+        </Typography>
+        <TextField
+          type="date"
+          size="small"
+          value={fromDate}
+          onChange={(e) => setFromDate(e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          fullWidth
+          sx={{
+            backgroundColor: "#fff",
+            "& .MuiOutlinedInput-notchedOutline": { borderColor: "#d1d5db" },
+            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#cda363" },
+          }}
+        />
+      </FormControl>
+
+      {/* To Date */}
+      <FormControl size="small" fullWidth>
+        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, color: "#64748b" }}>
+          To Date
+        </Typography>
+        <TextField
+          type="date"
+          size="small"
+          value={toDate}
+          onChange={(e) => setToDate(e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          fullWidth
+          sx={{
+            backgroundColor: "#fff",
+            "& .MuiOutlinedInput-notchedOutline": { borderColor: "#d1d5db" },
+            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#cda363" },
+          }}
+        />
+      </FormControl>
+
       {/* Project Status */}
       <FormControl size="small" fullWidth>
         <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, color: "#64748b" }}>
@@ -125,71 +165,38 @@ const DefaultFilterContent: React.FC = () => {
         />
       </FormControl>
 
-      {/* From Date */}
-      <FormControl size="small" fullWidth>
-        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, color: "#64748b" }}>
-          From Date
-        </Typography>
-        <TextField
-          type="date"
-          size="small"
-          value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          InputLabelProps={{ shrink: true }}
-          fullWidth
-          sx={{
-            backgroundColor: "#fff",
-            "& .MuiOutlinedInput-notchedOutline": { borderColor: "#d1d5db" },
-            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#cda363" },
-          }}
-        />
-      </FormControl>
-
-      {/* To Date */}
-      <FormControl size="small" fullWidth>
-        <Typography variant="caption" sx={{ fontWeight: 600, mb: 0.5, color: "#64748b" }}>
-          To Date
-        </Typography>
-        <TextField
-          type="date"
-          size="small"
-          value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          InputLabelProps={{ shrink: true }}
-          fullWidth
-          sx={{
-            backgroundColor: "#fff",
-            "& .MuiOutlinedInput-notchedOutline": { borderColor: "#d1d5db" },
-            "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "#cda363" },
-          }}
-        />
-      </FormControl>
     </Box>
   );
 };
 
+let openSliderCount = 0;
+
 const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
   open,
   onClose,
-  onOpen,
   onSubmit,
-  submitText = "SEARCH",
+  submitDisabled = false,
+  submitText = "APPLY",
   title = "Filter Options",
   closeText = "CANCEL",
   children,
   width = 270,
-  showSideArrowTab = true,
   inline = false,
 }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+
   React.useEffect(() => {
-    if (open && !inline) {
-      document.body.classList.add("filter-slider-open");
-    } else {
-      document.body.classList.remove("filter-slider-open");
-    }
+    if (!open || inline) return;
+
+    openSliderCount += 1;
+    document.body.classList.add("filter-slider-open");
 
     return () => {
-      document.body.classList.remove("filter-slider-open");
+      openSliderCount -= 1;
+      if (openSliderCount === 0) {
+        document.body.classList.remove("filter-slider-open");
+      }
     };
   }, [open, inline]);
 
@@ -206,27 +213,7 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
           overflow: "hidden",
         }}
       >
-        {/* Body */}
-        <Box
-          sx={{
-            p: 1.5,
-            flex: 1,
-            overflowY: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: 1.5,
-            backgroundColor: "#ffffff",
-            "& .MuiTypography-caption": { fontSize: "0.75rem" },
-            "& .MuiInputBase-root": { fontSize: "0.8rem" },
-            "& .MuiInputLabel-root": { fontSize: "0.8rem" },
-          }}
-        >
-          {children || <DefaultFilterContent />}
-        </Box>
-
-        <Divider />
-
-        {/* Footer Actions - CANCEL & SEARCH buttons */}
+        {/* Filter actions */}
         <Box
           sx={{
             p: 1.25,
@@ -262,6 +249,7 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
             <Button
               variant="contained"
               onClick={onSubmit}
+              disabled={submitDisabled}
               sx={{
                 flex: 1,
                 backgroundColor: "#cda363",
@@ -278,9 +266,29 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
                 },
               }}
             >
-              {submitText || "SEARCH"}
+              {submitText || "APPLY"}
             </Button>
           )}
+        </Box>
+
+        <Divider />
+
+        {/* Body */}
+        <Box
+          sx={{
+            p: 1.5,
+            flex: 1,
+            overflowY: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 1.5,
+            backgroundColor: "#ffffff",
+            "& .MuiTypography-caption": { fontSize: "0.75rem" },
+            "& .MuiInputBase-root": { fontSize: "0.8rem" },
+            "& .MuiInputLabel-root": { fontSize: "0.8rem" },
+          }}
+        >
+          {children || <DefaultFilterContent />}
         </Box>
       </Box>
     );
@@ -288,33 +296,6 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
 
   return (
     <>
-      {/* Right Edge Arrow Toggle Button (shown only when drawer is closed) */}
-      {showSideArrowTab && !open && (
-        <Tooltip title="Filter Options" placement="left">
-          <IconButton
-            onClick={() => onOpen && onOpen()}
-            sx={{
-              position: "fixed",
-              right: 0,
-              top: "50%",
-              transform: "translateY(-50%)",
-              backgroundColor: "#cda363",
-              color: "#ffffff",
-              borderRadius: "8px 0 0 8px",
-              width: 28,
-              height: 44,
-              boxShadow: "0 4px 12px rgba(0,0,0,0.18)",
-              zIndex: 2500,
-              "&:hover": {
-                backgroundColor: "#b88a4f",
-              },
-            }}
-          >
-            <ChevronLeftIcon />
-          </IconButton>
-        </Tooltip>
-      )}
-
       <Drawer
         anchor="right"
         open={open}
@@ -382,6 +363,7 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
               {title}
             </Typography>
             <IconButton
+              aria-label="Close filter options"
               onClick={onClose}
               size="small"
               sx={{
@@ -397,27 +379,7 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
             </IconButton>
           </Box>
 
-          {/* Inner Content Area */}
-          <Box
-            sx={{
-              p: 1.5,
-              flex: 1,
-              overflowY: "auto",
-              display: "flex",
-              flexDirection: "column",
-              gap: 1.5,
-              backgroundColor: "#ffffff",
-              "& .MuiTypography-caption": { fontSize: "0.75rem" },
-              "& .MuiInputBase-root": { fontSize: "0.8rem" },
-              "& .MuiInputLabel-root": { fontSize: "0.8rem" },
-            }}
-          >
-            {children || <DefaultFilterContent />}
-          </Box>
-
-          <Divider sx={{ borderColor: "#e2e8f0" }} />
-
-          {/* Footer Actions - CANCEL & SEARCH buttons */}
+          {/* Filter actions */}
           <Box
             sx={{
               p: 1.25,
@@ -453,7 +415,11 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
             {onSubmit && (
               <Button
                 variant="contained"
-                onClick={onSubmit}
+                onClick={() => {
+                  onSubmit();
+                  if (isMobile) onClose();
+                }}
+                disabled={submitDisabled}
                 sx={{
                   flex: 1,
                   backgroundColor: "#cda363",
@@ -470,9 +436,29 @@ const FilterSideSlider: React.FC<FilterSideSliderProps> = ({
                   },
                 }}
               >
-                {submitText || "SEARCH"}
+                {submitText || "APPLY"}
               </Button>
             )}
+          </Box>
+
+          <Divider sx={{ borderColor: "#e2e8f0" }} />
+
+          {/* Inner Content Area */}
+          <Box
+            sx={{
+              p: 1.5,
+              flex: 1,
+              overflowY: "auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: 1.5,
+              backgroundColor: "#ffffff",
+              "& .MuiTypography-caption": { fontSize: "0.75rem" },
+              "& .MuiInputBase-root": { fontSize: "0.8rem" },
+              "& .MuiInputLabel-root": { fontSize: "0.8rem" },
+            }}
+          >
+            {children || <DefaultFilterContent />}
           </Box>
         </Box>
       </Drawer>

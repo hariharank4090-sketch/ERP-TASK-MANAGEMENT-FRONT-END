@@ -1640,7 +1640,9 @@ const CreditListPage = () => {
       EN_Time: task.type === "executed"
         ? task.End_Time || task.Sch_Est_End_Time
         : task.EN_Time || task.Sch_Est_End_Time || task.Schedule_Sch_Est_End_Time || task.End_Time,
-      Work_Dt: task.Work_Dt
+      Work_Dt: task.type === "assigned"
+        ? task._taskDate
+        : task.Work_Dt
         ? formatDate(task.Work_Dt)
         : task.Task_Assign_dt
           ? formatDate(task.Task_Assign_dt)
@@ -2477,13 +2479,11 @@ const CreditListPage = () => {
         selectedPlan={selectedPlan}
         isEditMode={selectedPlan?.type === "executed"}
         readOnly={
-          !isAdmin &&
           selectedPlan?.type === "assigned" &&
-          Boolean(
-            (selectedPlan?._taskDate || getDateOnly(selectedPlan?.Work_Dt || "")) &&
-            (selectedPlan?._taskDate || getDateOnly(selectedPlan?.Work_Dt || "")) < getCurrentDateFormatted()
-          )
+          !isAdmin &&
+          selectedPlan._taskDate !== getCurrentDateFormatted()
         }
+        canEditWorkDate={selectedPlan?.type === "assigned" ? isAdmin : undefined}
         existingWork={selectedPlan}
         onTimerStart={handleTimerStart}
         onTimerStop={handleTimerStop}

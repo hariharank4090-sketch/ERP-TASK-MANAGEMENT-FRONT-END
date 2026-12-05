@@ -263,7 +263,8 @@ export const getprojectschedule = async (
             schEstStartTime: item.schEstStartTime || item.Sch_Est_Start_Time,
             schEstEndTime: item.schEstEndTime || item.Sch_Est_End_Time,
             taskSchDuration: item.taskSchDuration || item.Task_Sch_Duaration,
-            schStatus: item.schStatus || item.Sch_Status,
+            schStatus: item.schStatus || item.Sch_Status ||
+              (parsedTicketId ? item.sch_status || item.Schedule_Sch_Status : undefined),
             entryBy: item.entryBy || item.Entry_By,
             entryDate: item.entryDate || item.Entry_Date,
             updateBy: item.updateBy || item.Update_By,

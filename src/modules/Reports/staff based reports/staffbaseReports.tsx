@@ -11,16 +11,14 @@ import {
   CardContent,
   Typography,
   Paper,
-  Drawer,
-  IconButton,
   TextField,
   Radio,
   RadioGroup,
   FormControlLabel,
   FormLabel,
-  Button
 } from '@mui/material';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import FilterButton from "../../../Components/FilterButton";
+import FilterSideSlider from "../../../Components/FilterSideSlider";
 import { useAuth } from '../../../auth/authContext';
 import FilterableTable, { type Column } from '../../../Components/dataTable';
 import SearchableSelect from '../../../Components/SearchableSelect';
@@ -78,7 +76,6 @@ const StaffBasedReports = () => {
     setToDate(tempToDate);
     setStockFilter(tempStockFilter);
     setDisplayMode(tempDisplayMode);
-    setIsSideDialogOpen(false);
   };
 
   const handleViewChange = (
@@ -92,6 +89,7 @@ const StaffBasedReports = () => {
 
   const headerActionsContent = (
     <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+      <FilterButton onClick={() => setIsSideDialogOpen(true)} />
       <FormControl size="small" sx={{ minWidth: 200, flexGrow: 1 }}>
         <SearchableSelect
           value={selectedStaff}
@@ -665,96 +663,50 @@ const StaffBasedReports = () => {
       ) : (
         renderExpandedView()
       )}
-      <IconButton
-        onClick={() => setIsSideDialogOpen(true)}
-        sx={{
-          position: 'fixed',
-          right: 0,
-          top: '50%',
-          transform: 'translateY(-50%)',
-          backgroundColor: '#D2A86D',
-          color: 'white',
-          borderRadius: '8px 0 0 8px',
-          width: 32,
-          height: 48,
-          boxShadow: 2,
-          zIndex: 1000,
-          '&:hover': {
-            backgroundColor: '#b88a4f',
-          }
-        }}
-      >
-        <ChevronLeftIcon />
-      </IconButton>
-      
-      <Drawer
-        anchor="right"
+      <FilterSideSlider
         open={isSideDialogOpen}
         onClose={() => setIsSideDialogOpen(false)}
-        PaperProps={{
-          sx: { width: 320, backgroundColor: '#f4f6f8' }
-        }}
+        onSubmit={handleApplyFilter}
+        submitText="APPLY"
       >
-        <Box sx={{ position: 'relative', height: '100%' }}>
-
-          <Box sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <Typography variant="h6" fontWeight="bold">
-              Filters
-            </Typography>
-
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <TextField 
-                label="From Date" 
-                type="date" 
-                size="small" 
-                value={tempFromDate}
-                onChange={(e) => setTempFromDate(e.target.value)}
-                InputLabelProps={{ shrink: true }} 
-                fullWidth 
-              />
-              <TextField 
-                label="To Date" 
-                type="date" 
-                size="small" 
-                value={tempToDate}
-                onChange={(e) => setTempToDate(e.target.value)}
-                InputLabelProps={{ shrink: true }} 
-                fullWidth 
-              />
-            </Box>
-
-            <FormControl>
-              <FormLabel sx={{ color: 'text.secondary', mb: 1, fontSize: '0.9rem' }}>Stock Filter</FormLabel>
-              <RadioGroup value={tempStockFilter} onChange={(e) => setTempStockFilter(e.target.value)}>
-                <FormControlLabel value="data-only" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Data only has values" />
-                <FormControlLabel value="data-with-0" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Data with 0" />
-                <FormControlLabel value="all" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="All" />
-              </RadioGroup>
-            </FormControl>
-
-            <FormControl>
-              <FormLabel sx={{ color: '#1c3c78', mb: 1, fontSize: '0.9rem', fontWeight: 600 }}>Value Display Mode</FormLabel>
-              <RadioGroup value={tempDisplayMode} onChange={(e) => setTempDisplayMode(e.target.value)}>
-                <FormControlLabel value="quantity" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Quantity" />
-                <FormControlLabel value="invoice-count" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Invoice Count" />
-              </RadioGroup>
-            </FormControl>
-
-            <Button 
-              variant="contained" 
-              fullWidth 
-              onClick={handleApplyFilter}
-              sx={{ 
-                backgroundColor: '#D2A86D', 
-                mt: 2, 
-                '&:hover': { backgroundColor: '#b88a4f' } 
-              }}
-            >
-              APPLY FILTER
-            </Button>
-          </Box>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <TextField
+            label="From Date"
+            type="date"
+            size="small"
+            value={tempFromDate}
+            onChange={(e) => setTempFromDate(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            fullWidth
+          />
+          <TextField
+            label="To Date"
+            type="date"
+            size="small"
+            value={tempToDate}
+            onChange={(e) => setTempToDate(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            fullWidth
+          />
         </Box>
-      </Drawer>
+
+        <FormControl>
+          <FormLabel sx={{ color: 'text.secondary', mb: 1, fontSize: '0.9rem' }}>Stock Filter</FormLabel>
+          <RadioGroup value={tempStockFilter} onChange={(e) => setTempStockFilter(e.target.value)}>
+            <FormControlLabel value="data-only" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Data only has values" />
+            <FormControlLabel value="data-with-0" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Data with 0" />
+            <FormControlLabel value="all" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="All" />
+          </RadioGroup>
+        </FormControl>
+
+        <FormControl>
+          <FormLabel sx={{ color: '#1c3c78', mb: 1, fontSize: '0.9rem', fontWeight: 600 }}>Value Display Mode</FormLabel>
+          <RadioGroup value={tempDisplayMode} onChange={(e) => setTempDisplayMode(e.target.value)}>
+            <FormControlLabel value="quantity" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Quantity" />
+            <FormControlLabel value="invoice-count" control={<Radio size="small" sx={{ '&.Mui-checked': { color: '#D2A86D' } }} />} label="Invoice Count" />
+          </RadioGroup>
+        </FormControl>
+      </FilterSideSlider>
     </Box>
   );
 };

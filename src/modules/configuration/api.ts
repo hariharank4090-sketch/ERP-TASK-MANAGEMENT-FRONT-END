@@ -129,10 +129,12 @@ function extractMenuArray(res: any): BackendMenuItem[] | null {
 export const getAppMenuData = async (
     loadingOn?: () => void,
     loadingOff?: () => void,
+    bypassCache = false,
 ): Promise<MenuRow[]> => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const res: any = await fetchLink({
         address: menuAPI,
+        bypassCache,
         loadingOn: typeof loadingOn === "function" ? loadingOn : undefined,
         loadingOff: typeof loadingOff === "function" ? loadingOff : undefined,
     }).catch((e: Error) => {

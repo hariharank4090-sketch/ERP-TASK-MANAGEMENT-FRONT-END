@@ -176,8 +176,9 @@ const getAllFlatItems = (items: MenuFlatItem[]): MenuFlatItem[] => {
   return result;
 };
 
-const getActiveMenuIds = (nodes: UserRightsData[]): number[] => {
+const getActiveMenuIds = (nodes: UserRightsData[], requireExplicitRead = false): number[] => {
   const ids: number[] = [];
+  const deniedIds = new Set<number>();
   const traverse = (list: any[]) => {
     if (!Array.isArray(list)) return;
     list.forEach((item) => {
@@ -200,12 +201,14 @@ const getActiveMenuIds = (nodes: UserRightsData[]): number[] => {
           readVal === true ||
           String(readVal).toLowerCase() === "true" ||
           String(readVal) === "1";
-      } else if (menuId > 0) {
+      } else if (!requireExplicitRead && menuId > 0) {
         isRead = true;
       }
 
       if (isRead && menuId) {
         ids.push(menuId);
+      } else if (requireExplicitRead && menuId && readVal != null) {
+        deniedIds.add(menuId);
       }
       if (item.SubMenu) traverse(item.SubMenu);
       if (item.sub_menu) traverse(item.sub_menu);
@@ -219,7 +222,7 @@ const getActiveMenuIds = (nodes: UserRightsData[]): number[] => {
     });
   };
   traverse(nodes);
-  return ids;
+  return ids.filter(id => !deniedIds.has(id));
 };
 
 const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
@@ -240,6 +243,7 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
   // UI states
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [loadingRights, setLoadingRights] = useState(false);
+  const [typeRightsLoaded, setTypeRightsLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingStatusText, setSavingStatusText] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -343,9 +347,7 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
   // Helper to match user with selected UserType
   const isUserMatched = (u: UserDropdownItem, type: UserTypeItem) => {
     if (u.UserTypeId !== undefined && u.UserTypeId !== null && type.Id !== undefined && type.Id !== null) {
-      if (isEqualNumber(u.UserTypeId, type.Id) || String(u.UserTypeId).trim() === String(type.Id).trim()) {
-        return true;
-      }
+      return isEqualNumber(u.UserTypeId, type.Id) || String(u.UserTypeId).trim() === String(type.Id).trim();
     }
     const uType = u.UserType || (u as any).user_type || (u as any).UserTypeName;
     if (uType && type.UserType) {
@@ -369,6 +371,8 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
   const handleUserTypeChange = async (newType: UserTypeItem | null) => {
     setSelectedUserType(newType);
     setSelectedUser(null);
+    setTypeRightsLoaded(false);
+    setUserRightsIds([]);
 
     if (!newType) {
       setSelectedGroupUsers([]);
@@ -388,52 +392,24 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
 
     setLoadingRights(true);
     try {
-      const utRightsRes = await fetchUserTypeRights(
-        newType.Id,
-        props.loadingOn,
-        props.loadingOff
-      );
-
-      let activeIds: number[] = [];
-      let loadedTreeFromUt = false;
-
-      if (utRightsRes?.success && Array.isArray(utRightsRes.data)) {
-        activeIds = getActiveMenuIds(utRightsRes.data);
-        const flattened = flattenMenuTree(utRightsRes.data);
-        if (flattened.length > 0) {
-          setFlatMenus(flattened);
-          loadedTreeFromUt = true;
-          const initialExp: Record<string, boolean> = {};
-          flattened.forEach((item) => {
-            initialExp[item.parentName] = true;
-          });
-          setExpandedCategories(initialExp);
-        }
+      const [typeRights, catalog] = await Promise.all([
+        fetchUserTypeRights(newType.Id, props.loadingOn, props.loadingOff),
+        fetchUserRights(1, props.loadingOn, props.loadingOff).catch(() => null),
+      ]);
+      if (!typeRights?.success) {
+        throw new Error("Failed to load user type rights");
       }
 
-      // If UserType endpoint did not return full menu categories tree, fetch master structure for UI display
-      if (!loadedTreeFromUt && flatMenus.length === 0) {
-        const fallbackRes = await fetchUserRights(
-          1,
-          props.loadingOn,
-          props.loadingOff
-        );
-        if (fallbackRes?.success && Array.isArray(fallbackRes.data)) {
-          const flattened = flattenMenuTree(fallbackRes.data);
-          setFlatMenus(flattened);
-          const initialExp: Record<string, boolean> = {};
-          flattened.forEach((item) => {
-            initialExp[item.parentName] = true;
-          });
-          setExpandedCategories(initialExp);
-        }
-      }
-
-      // Set active rights specifically for this UserType
-      setUserRightsIds(activeIds);
+      const catalogMenus = flattenMenuTree(catalog?.success ? catalog.data : []);
+      const menus = catalogMenus.length ? catalogMenus : flattenMenuTree(typeRights.data);
+      setFlatMenus(menus);
+      setExpandedCategories(Object.fromEntries(menus.map(item => [item.parentName, true])));
+      setUserRightsIds(getActiveMenuIds(typeRights.data, true));
+      setTypeRightsLoaded(menus.length > 0);
     } catch (err) {
       console.error("Error loading group rights:", err);
-      setUserRightsIds([]);
+      setFlatMenus([]);
+      toast.error("Failed to load user type rights");
     } finally {
       setLoadingRights(false);
     }
@@ -776,7 +752,7 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
       const res = await postCheck(payload, props.loadingOn, props.loadingOff);
 
       if (res?.success) {
-        toast.success(`Rights saved successfully for ${targetLabel}!`);
+        window.dispatchEvent(new Event("menu-rights-updated"));
 
         if (selectedUserType) {
           const utRightsRes = await fetchUserTypeRights(
@@ -784,9 +760,19 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
             props.loadingOn,
             props.loadingOff
           );
-          if (utRightsRes?.success && Array.isArray(utRightsRes.data)) {
-            setUserRightsIds(getActiveMenuIds(utRightsRes.data));
+          if (!utRightsRes?.success || !Array.isArray(utRightsRes.data)) {
+            toast.error("Could not verify the saved user type rights");
+            return;
           }
+          const savedRights = new Set(getActiveMenuIds(utRightsRes.data, true));
+          const matchesSavedRights = uniqueFlatItems.every(({ id }) =>
+            rightsMap.has(id) === savedRights.has(id)
+          );
+          if (!matchesSavedRights) {
+            toast.error("The backend returned different menu rights. Your selections are still available to retry.");
+            return;
+          }
+          setUserRightsIds([...savedRights]);
         } else if (selectedUser) {
           const rightsRes = await fetchUserRights(
             selectedUser.UserId,
@@ -797,6 +783,7 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
             setUserRightsIds(getActiveMenuIds(rightsRes.data));
           }
         }
+        toast.success(`Rights saved successfully for ${targetLabel}!`);
       }
     } catch (err: any) {
       console.error("Error saving rights:", err);
@@ -887,6 +874,7 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
                   getOptionLabel={(option) => (typeof option === "string" ? option : option?.UserType || "")}
                   isOptionEqualToValue={(option, value) => !value || String(option?.Id) === String(value?.Id)}
                   value={selectedUserType}
+                  disabled={loadingUsers || loadingRights || saving}
                   onChange={(_, newValue) => handleUserTypeChange(newValue)}
                   size="small"
                   renderInput={(params) => (
@@ -1362,6 +1350,8 @@ const UserBasedTreeView: React.FC<UserBasedTreeViewProps> = (props) => {
                   onClick={handleSaveRights}
                   disabled={
                     saving ||
+                    loadingRights ||
+                    (Boolean(selectedUserType) && !typeRightsLoaded) ||
                     !hasTargetSelection
                   }
                   sx={{

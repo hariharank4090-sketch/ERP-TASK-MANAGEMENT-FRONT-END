@@ -404,4 +404,3 @@ export const useNotificationCount = (): number => {
 
   return count;
 };
-

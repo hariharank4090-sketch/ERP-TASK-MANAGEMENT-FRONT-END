@@ -1139,6 +1139,16 @@ const NotificationScreen: React.FC = () => {
   const unreadCount = priorityFilteredNotifications.filter((n) => !n.isRead).length;
   const readCount = priorityFilteredNotifications.filter((n) => n.isRead).length;
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("notification-page-unread-count", { detail: unreadCount }));
+  }, [unreadCount]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(new CustomEvent("notification-page-unread-count", { detail: null }));
+    };
+  }, []);
+
   return (
     <Box p={isMobile ? 1 : 3} sx={{ maxWidth: "100%", margin: "0 auto" }}>
       <Paper

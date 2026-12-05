@@ -2444,7 +2444,6 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
     setAppliedEmployee(tempSelectedEmployee);
     setAppliedDepartment(tempSelectedDepartment);
     setAppliedBranch(tempSelectedBranch);
-    setTopFilterOpen(false);
     fetchAttendanceRecords(tempFilterObj);
   }, [tempFilterObj, tempSelectedEmployee, tempSelectedDepartment, tempSelectedBranch, fetchAttendanceRecords]);
 
@@ -3001,7 +3000,6 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
 
   const applyFilters = () => {
     fetchAttendanceRecords(filterObj);
-    closeDialog();
   };
 
   const handleTabChange = (_event: React.SyntheticEvent, newValue: number) => {
@@ -4136,128 +4134,8 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
                   onOpenDialog={handleOpenFilterDialog}
                   onCloseDialog={handleCancelFilterDialog}
                   onSearch={handleSearchFilters}
-                >
-                  <Box display="flex" flexDirection="column" gap={2}>
-                    <Box>
-                      <Typography variant="caption" sx={{ fontWeight: 600, mb: 1, display: "block" }}>
-                        From Date <span style={{ color: "red" }}>*</span>
-                      </Typography>
-                      <TextField
-                        type="date"
-                        fullWidth
-                        size="small"
-                        value={tempFilterObj.startDate ? tempFilterObj.startDate.split("T")[0] : ""}
-                        onChange={(e) => handleTempDateChange("startDate", e.target.value ? new Date(e.target.value) : null)}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      />
-                    </Box>
-                    <Box>
-                      <Typography variant="caption" sx={{ fontWeight: 600, mb: 1, display: "block" }}>
-                        To Date <span style={{ color: "red" }}>*</span>
-                      </Typography>
-                      <TextField
-                        type="date"
-                        fullWidth
-                        size="small"
-                        value={tempFilterObj.endDate ? tempFilterObj.endDate.split("T")[0] : ""}
-                        onChange={(e) => handleTempDateChange("endDate", e.target.value ? new Date(e.target.value) : null)}
-                        slotProps={{ inputLabel: { shrink: true } }}
-                      />
-                    </Box>
-
-                    {activeTab !== 0 && (
-                      <>
-                        <Box>
-                          <Typography variant="caption" sx={{ fontWeight: 600, mb: 1, display: "block" }}>
-                            Employee
-                          </Typography>
-                          <FormControl fullWidth size="small">
-                            <Select
-                              value={tempSelectedEmployee}
-                              onChange={handleTempEmployeeChange}
-                              MenuProps={{ autoFocus: false }}
-                            >
-                              <ListSubheader sx={{ pt: 1, pb: 1, zIndex: 2, bgcolor: 'background.paper', lineHeight: 'normal' }}>
-                                <TextField
-                                  size="small"
-                                  autoFocus
-                                  placeholder="Search employee..."
-                                  fullWidth
-                                  value={empSearchTerm}
-                                  onChange={(e) => setEmpSearchTerm(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key !== 'Escape') e.stopPropagation();
-                                  }}
-                                  InputProps={{
-                                    startAdornment: (
-                                      <InputAdornment position="start">
-                                        <Search fontSize="small" />
-                                      </InputAdornment>
-                                    )
-                                  }}
-                                />
-                              </ListSubheader>
-                              <MenuItem value="">
-                                <em>All Employees</em>
-                              </MenuItem>
-                              {filteredEmployeeOptions
-                                .filter((emp) => emp.EmpName.toLowerCase().includes(empSearchTerm.toLowerCase()))
-                                .map((emp) => (
-                                <MenuItem key={emp.EmpId} value={emp.fingerPrintEmpId}>
-                                  {emp.EmpName}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Box>
-
-                        <Box>
-                          <Typography variant="caption" sx={{ fontWeight: 600, mb: 1, display: "block" }}>
-                            Department
-                          </Typography>
-                          <FormControl fullWidth size="small">
-                            <Select
-                              value={tempSelectedDepartment}
-                              onChange={handleTempDepartmentChange}
-                              MenuProps={{ autoFocus: false }}
-                            >
-                              <MenuItem value="">
-                                <em>All Departments</em>
-                              </MenuItem>
-                              {uniqueDepartments.map((dept) => (
-                                <MenuItem key={dept} value={dept}>
-                                  {dept}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Box>
-
-                        <Box>
-                          <Typography variant="caption" sx={{ fontWeight: 600, mb: 1, display: "block" }}>
-                            Branch
-                          </Typography>
-                          <FormControl fullWidth size="small">
-                            <Select
-                              value={tempSelectedBranch}
-                              onChange={handleTempBranchChange}
-                              MenuProps={{ autoFocus: false }}
-                            >
-                              <MenuItem value="">
-                                <em>All Branches</em>
-                              </MenuItem>
-                              {filteredBranchList.map((branch) => (
-                                <MenuItem key={branch.BranchId} value={branch.BranchId.toString()}>
-                                  {branch.BranchName}
-                                </MenuItem>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </Box>
-                      </>
-                    )}
-                  </Box>
-                </TopFilterBar>
+                  showPanel={false}
+                />
 
                 <Tooltip title="Reset Filters & Refresh">
                   <IconButton

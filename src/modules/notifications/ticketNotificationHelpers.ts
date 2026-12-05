@@ -468,4 +468,3 @@ export const isUserInTicketTargetCompany = (
 
   return true;
 };
-

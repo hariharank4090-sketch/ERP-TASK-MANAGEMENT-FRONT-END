@@ -374,6 +374,7 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
   const { token, user, currentCompany, isSwitchingCompany } = useAuth();
   const effectiveCompanyId = currentCompany?.companyId ?? user?.Company_Id ?? null;
   const location = useLocation();
+  const isComparisonPage = /\/comparisonreports\/?$/i.test(location.pathname);
   const initialSnapshot = useMemo(() => getDashboardCacheSnapshot(), []);
 
   const [collapseState, setCollapseState] = useState<{ navigationKey: string; collapsed: boolean } | null>(null);
@@ -892,7 +893,7 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
                             backgroundColor: bgColor,
                             // ✅ Smooth transition — no re-mount, no refresh
                             transition: "background-color 0.3s ease",
-                            "&:hover": { filter: "brightness(0.92)" },
+                            ...(!isComparisonPage && { "&:hover": { filter: "brightness(0.92)" } }),
                           }}
                         >
                           <TableCell sx={{ px: 0.75, py: 1 }}>
@@ -901,7 +902,10 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
                             </Typography>
                           </TableCell>
                           <TableCell sx={{ px: 0.75, py: 1 }}>
-                            <Tooltip title={`Start: ${startTime || "Not set"} | End: ${endTime || "Not set"}`}>
+                            <Tooltip
+                              title={`Start: ${startTime || "Not set"} | End: ${endTime || "Not set"}`}
+                              disableHoverListener={isComparisonPage}
+                            >
                               <Typography variant="body2" color={textColor} sx={{ fontSize: "0.95rem" }}>{timeDisplay}</Typography>
                             </Tooltip>
                           </TableCell>
@@ -918,7 +922,12 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
                                 fontWeight: 700,
                                 minWidth: 50,
                                 fontSize: "0.95rem",
-                                "&:hover": { backgroundColor: "rgba(255,255,255,0.4)" },
+                                "&:hover": {
+                                  backgroundColor: isComparisonPage
+                                    ? "rgba(255,255,255,0.25)"
+                                    : "rgba(255,255,255,0.4)",
+                                  ...(isComparisonPage && { boxShadow: "none" }),
+                                },
                               }}
                             >
                               New

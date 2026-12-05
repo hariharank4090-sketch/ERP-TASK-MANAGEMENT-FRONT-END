@@ -22,6 +22,7 @@ import {
     IconButton
 } from "@mui/material";
 import { Close, DateRange, FilterList, Download, Summarize } from "@mui/icons-material";
+import FilterSideSlider from "../../../Components/FilterSideSlider";
 import type { DateRangeParams, EmployeeOption, DeviceOption } from "./variables";
 
 interface AttendanceFilterDialogProps {
@@ -72,7 +73,7 @@ export const AttendanceFilterDialog: React.FC<AttendanceFilterDialogProps> = ({
 
     const getButtonText = () => {
         switch (type) {
-            case "filter": return "Apply Filter";
+            case "filter": return "Apply";
             case "export": return "Export";
             case "summary": return "View Summary";
             default: return "Submit";
@@ -128,6 +129,192 @@ export const AttendanceFilterDialog: React.FC<AttendanceFilterDialogProps> = ({
         });
     };
 
+    const dateRangeFields = (
+        <Box sx={{ width: "100%" }}>
+            <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+                Date Range
+            </Typography>
+            <Box sx={{ display: "flex", gap: 2 }}>
+                <TextField
+                    fullWidth
+                    label="From Date"
+                    type="date"
+                    value={filterObj.startDate}
+                    onChange={(e) => setFilterObj({ ...filterObj, startDate: e.target.value })}
+                    InputLabelProps={{ shrink: true }}
+                    size="small"
+                    variant="outlined"
+                />
+                <TextField
+                    fullWidth
+                    label="To Date"
+                    type="date"
+                    value={filterObj.endDate}
+                    onChange={(e) => setFilterObj({ ...filterObj, endDate: e.target.value })}
+                    InputLabelProps={{ shrink: true }}
+                    size="small"
+                    variant="outlined"
+                />
+            </Box>
+        </Box>
+    );
+
+    const filterContent =
+        isLoading ? (
+            <Box display="flex" justifyContent="center" alignItems="center" p={4} minHeight={200}>
+                <CircularProgress />
+            </Box>
+        ) : (
+            <Grid container spacing={2}>
+                {type === "filter" && dateRangeFields}
+
+                {/* Quick Range Buttons */}
+
+                    <Typography variant="subtitle2" color="textSecondary" gutterBottom>
+                        Quick Select
+                    </Typography>
+                    <Box display="flex" gap={1} mb={2} flexWrap="wrap">
+                        <Chip
+                            label="Last 7 Days"
+                            onClick={() => handleQuickRange(7)}
+                            color="primary"
+                            variant="outlined"
+                            clickable
+                            icon={<DateRange />}
+                        />
+                        <Chip
+                            label="Last 30 Days"
+                            onClick={() => handleQuickRange(30)}
+                            color="primary"
+                            variant="outlined"
+                            clickable
+                            icon={<DateRange />}
+                        />
+                        <Chip
+                            label="This Month"
+                            onClick={handleMonthRange}
+                            color="primary"
+                            variant="outlined"
+                            clickable
+                            icon={<DateRange />}
+                        />
+                        <Chip
+                            label="This Year"
+                            onClick={handleYearRange}
+                            color="primary"
+                            variant="outlined"
+                            clickable
+                            icon={<DateRange />}
+                        />
+                        <Chip
+                            label="Clear"
+                            onClick={handleClear}
+                            color="default"
+                            variant="outlined"
+                            clickable
+                            icon={<Close />}
+                        />
+                    </Box>
+
+                {type !== "filter" && dateRangeFields}
+
+                {/* Employee Filter */}
+
+                    <Typography variant="subtitle2" color="textSecondary" gutterBottom sx={{ mt: 1 }}>
+                        Filters
+                    </Typography>
+
+                    <FormControl fullWidth size="small" variant="outlined">
+                        <InputLabel>Employee</InputLabel>
+                        <Select
+                            value={filterObj.EmpId || ''}
+                            onChange={(e) => setFilterObj({ ...filterObj, EmpId: e.target.value })}
+                            label="Employee"
+                        >
+                            <MenuItem value="">All Employees</MenuItem>
+                            {employeeOptions.map((emp) => (
+                                <MenuItem key={emp.EmpId} value={emp.EmpId}>
+                                    {emp.EmpName}
+                                </MenuItem>
+                            ))}
+                        </Select>
+                    </FormControl>
+
+                {/* Device Filter */}
+
+                    <FormControl fullWidth size="small" variant="outlined">
+                        <InputLabel>Device</InputLabel>
+                        <Select
+                            value={filterObj.FingerPrintId || ''}
+                            onChange={(e) => setFilterObj({ ...filterObj, FingerPrintId: e.target.value })}
+                            label="Device"
+                        >
+                            <MenuItem value="">All Devices</MenuItem>
+                            {deviceOptions.map((dev) => (
+                                <MenuItem key={dev.FingerPrintId} value={dev.FingerPrintId}>
+                                    {dev.DeviceName || dev.FingerPrintId}
+                                </MenuItem>
+                            ))}
+                        </Select>
+                    </FormControl>
+
+                {/* Summary Info */}
+                {type === "summary" && selectedId && (
+
+                        <Alert severity="info" sx={{ mt: 2 }}>
+                            Viewing summary for Employee ID: {selectedId}
+                        </Alert>
+
+                )}
+
+                {/* Info message for export */}
+                {type === "export" && (
+
+                        <Alert severity="info" sx={{ mt: 2 }}>
+                            The export will include all attendance records for the selected date range and filters.
+                        </Alert>
+
+                )}
+
+                {/* Selected filters display */}
+                {(filterObj.EmpId || filterObj.FingerPrintId) && (
+
+                        <Box display="flex" gap={1} flexWrap="wrap" sx={{ mt: 1 }}>
+                            {filterObj.EmpId && (
+                                <Chip
+                                    label={`Employee: ${employeeOptions.find(e => e.EmpId === filterObj.EmpId)?.EmpName || filterObj.EmpId}`}
+                                    size="small"
+                                    onDelete={() => setFilterObj({ ...filterObj, EmpId: '' })}
+                                />
+                            )}
+                            {filterObj.FingerPrintId && (
+                                <Chip
+                                    label={`Device: ${deviceOptions.find(d => d.FingerPrintId === filterObj.FingerPrintId)?.DeviceName || filterObj.FingerPrintId}`}
+                                    size="small"
+                                    onDelete={() => setFilterObj({ ...filterObj, FingerPrintId: '' })}
+                                />
+                            )}
+                        </Box>
+
+                )}
+            </Grid>
+        );
+
+    if (type === "filter") {
+        return (
+            <FilterSideSlider
+                open={open}
+                onClose={onClose}
+                onSubmit={onSubmit}
+                title={getTitle()}
+                submitText={getButtonText()}
+                submitDisabled={isLoading}
+            >
+                {filterContent}
+            </FilterSideSlider>
+        );
+    }
+
     return (
         <Dialog 
             open={open} 
@@ -158,177 +345,7 @@ export const AttendanceFilterDialog: React.FC<AttendanceFilterDialogProps> = ({
                 </IconButton>
             </DialogTitle>
             
-            <DialogContent dividers>
-                {isLoading ? (
-                    <Box display="flex" justifyContent="center" alignItems="center" p={4} minHeight={200}>
-                        <CircularProgress />
-                    </Box>
-                ) : (
-                    <Grid container spacing={2}>
-                        {/* Quick Range Buttons */}
-                      
-                            <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-                                Quick Select
-                            </Typography>
-                            <Box display="flex" gap={1} mb={2} flexWrap="wrap">
-                                <Chip 
-                                    label="Last 7 Days" 
-                                    onClick={() => handleQuickRange(7)}
-                                    color="primary"
-                                    variant="outlined"
-                                    clickable
-                                    icon={<DateRange />}
-                                />
-                                <Chip 
-                                    label="Last 30 Days" 
-                                    onClick={() => handleQuickRange(30)}
-                                    color="primary"
-                                    variant="outlined"
-                                    clickable
-                                    icon={<DateRange />}
-                                />
-                                <Chip 
-                                    label="This Month" 
-                                    onClick={handleMonthRange}
-                                    color="primary"
-                                    variant="outlined"
-                                    clickable
-                                    icon={<DateRange />}
-                                />
-                                <Chip 
-                                    label="This Year" 
-                                    onClick={handleYearRange}
-                                    color="primary"
-                                    variant="outlined"
-                                    clickable
-                                    icon={<DateRange />}
-                                />
-                                <Chip 
-                                    label="Clear" 
-                                    onClick={handleClear}
-                                    color="default"
-                                    variant="outlined"
-                                    clickable
-                                    icon={<Close />}
-                                />
-                            </Box>
-                        
-
-                        {/* Date Range */}
-                        <Box sx={{ width: "100%" }}>
-                            <Typography variant="subtitle2" color="textSecondary" gutterBottom>
-                                Date Range
-                            </Typography>
-                            <Box sx={{ display: "flex", gap: 2 }}>
-                                <TextField
-                                    fullWidth
-                                    label="From Date"
-                                    type="date"
-                                    value={filterObj.startDate}
-                                    onChange={(e) => setFilterObj({ ...filterObj, startDate: e.target.value })}
-                                    InputLabelProps={{ shrink: true }}
-                                    size="small"
-                                    variant="outlined"
-                                />
-                                <TextField
-                                    fullWidth
-                                    label="To Date"
-                                    type="date"
-                                    value={filterObj.endDate}
-                                    onChange={(e) => setFilterObj({ ...filterObj, endDate: e.target.value })}
-                                    InputLabelProps={{ shrink: true }}
-                                    size="small"
-                                    variant="outlined"
-                                />
-                            </Box>
-                        </Box>
-                    
-
-                        {/* Employee Filter */}
-                        
-                            <Typography variant="subtitle2" color="textSecondary" gutterBottom sx={{ mt: 1 }}>
-                                Filters
-                            </Typography>
-                      
-                        
-                            <FormControl fullWidth size="small" variant="outlined">
-                                <InputLabel>Employee</InputLabel>
-                                <Select
-                                    value={filterObj.EmpId || ''}
-                                    onChange={(e) => setFilterObj({ ...filterObj, EmpId: e.target.value })}
-                                    label="Employee"
-                                >
-                                    <MenuItem value="">All Employees</MenuItem>
-                                    {employeeOptions.map((emp) => (
-                                        <MenuItem key={emp.EmpId} value={emp.EmpId}>
-                                            {emp.EmpName}
-                                        </MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                      
-
-                        {/* Device Filter */}
-                        
-                            <FormControl fullWidth size="small" variant="outlined">
-                                <InputLabel>Device</InputLabel>
-                                <Select
-                                    value={filterObj.FingerPrintId || ''}
-                                    onChange={(e) => setFilterObj({ ...filterObj, FingerPrintId: e.target.value })}
-                                    label="Device"
-                                >
-                                    <MenuItem value="">All Devices</MenuItem>
-                                    {deviceOptions.map((dev) => (
-                                        <MenuItem key={dev.FingerPrintId} value={dev.FingerPrintId}>
-                                            {dev.DeviceName || dev.FingerPrintId}
-                                        </MenuItem>
-                                    ))}
-                                </Select>
-                            </FormControl>
-                 
-
-                        {/* Summary Info */}
-                        {type === "summary" && selectedId && (
-                           
-                                <Alert severity="info" sx={{ mt: 2 }}>
-                                    Viewing summary for Employee ID: {selectedId}
-                                </Alert>
-                          
-                        )}
-
-                        {/* Info message for export */}
-                        {type === "export" && (
-                           
-                                <Alert severity="info" sx={{ mt: 2 }}>
-                                    The export will include all attendance records for the selected date range and filters.
-                                </Alert>
-                        
-                        )}
-
-                        {/* Selected filters display */}
-                        {(filterObj.EmpId || filterObj.FingerPrintId) && (
-                            
-                                <Box display="flex" gap={1} flexWrap="wrap" sx={{ mt: 1 }}>
-                                    {filterObj.EmpId && (
-                                        <Chip 
-                                            label={`Employee: ${employeeOptions.find(e => e.EmpId === filterObj.EmpId)?.EmpName || filterObj.EmpId}`}
-                                            size="small"
-                                            onDelete={() => setFilterObj({ ...filterObj, EmpId: '' })}
-                                        />
-                                    )}
-                                    {filterObj.FingerPrintId && (
-                                        <Chip 
-                                            label={`Device: ${deviceOptions.find(d => d.FingerPrintId === filterObj.FingerPrintId)?.DeviceName || filterObj.FingerPrintId}`}
-                                            size="small"
-                                            onDelete={() => setFilterObj({ ...filterObj, FingerPrintId: '' })}
-                                        />
-                                    )}
-                                </Box>
-                           
-                        )}
-                    </Grid>
-                )}
-            </DialogContent>
+            <DialogContent dividers>{filterContent}</DialogContent>
             
             <DialogActions sx={{ p: 2, justifyContent: 'space-between' }}>
                 <Button onClick={onClose} color="inherit" variant="outlined">

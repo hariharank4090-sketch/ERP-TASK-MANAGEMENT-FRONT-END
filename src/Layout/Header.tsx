@@ -27,7 +27,7 @@ import { useAuth } from "../auth/authContext";
 import { parseJSON } from "../utils/helper";
 import MainMenuList from "./mainMenu";
 import { useNavigate } from "react-router-dom";
-import { fetchLink } from "../Components/customFetch";
+import { useNotificationCount } from "../modules/notifications/useNotificationCount";
 import SettingsModal from "./SettingsModal";
 
 interface LayoutHeaderProps {
@@ -50,90 +50,21 @@ const LayoutHeader: React.FC<LayoutHeaderProps> = ({
   loadingOn,
   loadingOff,
 }) => {
-  const { currentPage, navDetails, logout, user, currentCompany } = useAuth();
+  const { currentPage, navDetails, logout, currentCompany } = useAuth();
   const navigate = useNavigate();
   const theme = useTheme();
-  const [unreadCount, setUnreadCount] = React.useState<number>(0);
+  const backgroundUnreadCount = useNotificationCount();
+  const [notificationPageUnreadCount, setNotificationPageUnreadCount] = React.useState<number | null>(null);
 
-  const fetchUnreadCount = React.useCallback(async () => {
-    if (!user) return;
-    try {
-      const userId = user.Global_User_ID || user.id || "";
-      const companyId = user.Company_Id || user.Company_Id || "";
-      if (!userId || !companyId) return;
-
-      const res = await fetchLink({
-        address: `masters/tickets?User_Id=${userId}&Company_Id=${companyId}`,
-        method: "GET",
-      });
-
-      if (res && res.success && Array.isArray(res.data)) {
-        const localReadIdsKey = `read_notifications_${userId}`;
-        const localDeletedIdsKey = `deleted_notifications_${userId}`;
-        const localReadIds: string[] = JSON.parse(localStorage.getItem(localReadIdsKey) || "[]");
-        const localDeletedIds: string[] = JSON.parse(localStorage.getItem(localDeletedIdsKey) || "[]");
-
-        const seenTicketIds = new Set<string>();
-
-        const filtered = res.data.filter((ticket: any) => {
-          const toCompanyId = ticket.To_CompanyId ?? ticket.To_Company_Id;
-          if (
-            toCompanyId === null ||
-            toCompanyId === undefined ||
-            String(toCompanyId) === "null" ||
-            String(toCompanyId).trim() === "" ||
-            String(toCompanyId) !== String(companyId)
-          ) {
-            return false;
-          }
-
-          const uniqueKey = ticket.T_Sch_Id ? `${ticket.Id}_${ticket.T_Sch_Id}` : String(ticket.Id);
-          if (localDeletedIds.includes(uniqueKey)) return false;
-
-          const isAdmin = user?.UserTypeId === 0 || user?.UserTypeId === 1;
-          if (!isAdmin) {
-            if (ticket.Employee_Involved_Id && String(ticket.Employee_Involved_Id) !== String(userId)) {
-              return false;
-            }
-          } else {
-            if (seenTicketIds.has(uniqueKey)) {
-              return false;
-            }
-            seenTicketIds.add(uniqueKey);
-          }
-
-          return true;
-        });
-
-        const unread = filtered.filter((ticket: any) => {
-          const uniqueKey = ticket.T_Sch_Id ? `${ticket.Id}_${ticket.T_Sch_Id}` : String(ticket.Id);
-          const isRead =
-            localReadIds.includes(uniqueKey) ||
-            ["in progress", "inprocess", "in process", "resolved", "closed"].includes(
-              String(ticket.Status || "").toLowerCase().trim()
-            );
-          return !isRead;
-        });
-
-        setUnreadCount(unread.length);
-      }
-    } catch (error) {
-      console.error("Error fetching unread count:", error);
-    }
-  }, [user]);
-
-  React.useEffect(() => {
-    fetchUnreadCount();
-
-    const handleUpdate = () => {
-      fetchUnreadCount();
+  React.useLayoutEffect(() => {
+    const updateCount = (event: Event) => {
+      setNotificationPageUnreadCount((event as CustomEvent<number | null>).detail);
     };
+    window.addEventListener("notification-page-unread-count", updateCount);
+    return () => window.removeEventListener("notification-page-unread-count", updateCount);
+  }, []);
 
-    window.addEventListener("notification-update", handleUpdate);
-    return () => {
-      window.removeEventListener("notification-update", handleUpdate);
-    };
-  }, [fetchUnreadCount]);
+  const unreadCount = notificationPageUnreadCount ?? backgroundUnreadCount;
 
   let displayTitle = currentPage?.title;
   if (!displayTitle && navDetails) {
