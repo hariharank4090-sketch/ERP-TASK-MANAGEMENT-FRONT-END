@@ -688,6 +688,8 @@ const NotificationScreen: React.FC = () => {
       }
 
       const resolveInvolvedUserName = (ticket: any): string => {
+        if (targetUserName) return targetUserName;
+
         const directNames = [
           ticket.Employee_Name,
           ticket.Emp_Name,
@@ -876,7 +878,7 @@ const NotificationScreen: React.FC = () => {
             estSchEndDate: formatDate(ticket.Est_Sch_End_Date || ticket.estSchEndDate),
             T_Sch_Id: ticket.T_Sch_Id ? String(ticket.T_Sch_Id) : undefined,
             Employee_Involved_Id: ticket.Employee_Involved_Id ? String(ticket.Employee_Involved_Id) : undefined,
-            ticketId: ticket.Id ? String(ticket.Id) : ticket.Ticket_Id ? String(ticket.Ticket_Id) : undefined,
+            ticketId: rawId || (ticket.Ticket_Id ? String(ticket.Ticket_Id) : undefined),
             Ticket_Id: ticket.Ticket_Id || ticket.Id || ticket.TicketId,
             From_CompanyId: ticket.From_CompanyId ? String(ticket.From_CompanyId) : undefined,
             To_CompanyId: ticket.To_CompanyId ? String(ticket.To_CompanyId) : undefined,
@@ -995,7 +997,7 @@ const NotificationScreen: React.FC = () => {
             estSchEndDate: formatDate(ticket.Est_Sch_End_Date || ticket.estSchEndDate),
             T_Sch_Id: ticket.T_Sch_Id ? String(ticket.T_Sch_Id) : undefined,
             Employee_Involved_Id: ticket.Employee_Involved_Id ? String(ticket.Employee_Involved_Id) : undefined,
-            ticketId: ticket.Id ? String(ticket.Id) : ticket.Ticket_Id ? String(ticket.Ticket_Id) : undefined,
+            ticketId: rawId || (ticket.Ticket_Id ? String(ticket.Ticket_Id) : undefined),
             Ticket_Id: ticket.Ticket_Id || ticket.Id || ticket.TicketId,
             From_CompanyId: ticket.From_CompanyId ? String(ticket.From_CompanyId) : undefined,
             To_CompanyId: ticket.To_CompanyId ? String(ticket.To_CompanyId) : undefined,

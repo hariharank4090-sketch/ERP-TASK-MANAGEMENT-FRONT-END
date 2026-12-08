@@ -188,10 +188,10 @@ export const getprojectschedule = async (
 
           if ('data' in res.data && Array.isArray((res.data as any).data)) {
             responseData = (res.data as any).data;
-            totalPages = (res.data as any).totalPages || 1;
+            totalPages = (res.data as any).totalPages || res.pagination?.totalPages || res.totalPages || 1;
           } else if (Array.isArray(res.data)) {
             responseData = res.data;
-            totalPages = (res as any).totalPages || 1;
+            totalPages = res.pagination?.totalPages || res.totalPages || 1;
           }
         }
 

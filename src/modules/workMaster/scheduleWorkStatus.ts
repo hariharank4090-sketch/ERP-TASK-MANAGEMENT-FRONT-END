@@ -22,8 +22,10 @@ export async function prepareScheduleWorkStatus({
     isTicketClosed ||
     String(sourceData?.Ticket_Status || selectedPlan?.Ticket_Status || "").trim().toLowerCase() === "closed";
   const isCurrentScheduleAlreadyCompleted =
-    Number(sourceData?.Sch_Status ?? selectedPlan?.Sch_Status ?? (sourceData as any)?.status ?? (selectedPlan as any)?.status) === 3 ||
-    Boolean(sourceData?.Sch_Comp_Date || selectedPlan?.Sch_Comp_Date || (sourceData as any)?.schCompDate || (selectedPlan as any)?.schCompDate);
+    [sourceData, selectedPlan].some((row) =>
+      Number(row?.Sch_Status ?? row?.Schedule_Sch_Status ?? row?.status) === 3 ||
+      Boolean(row?.Sch_Comp_Date || row?.Schedule_Sch_Comp_Date || row?.schCompDate)
+    );
   const isCurrentScheduleCompleted =
     isTicketClosed || isAlreadyClosed ||
     Number(payload.Work_Status) === 3;
@@ -217,6 +219,7 @@ export async function syncScheduleWorkStatus(
 ) {
   const { targetSchId, mappedScheduleStatus, effectiveTicketStatus, isAlreadyClosed, isCurrentScheduleAlreadyCompleted } = status;
   if (isTicketSchedule) {
+    if (isTicketClosed || isAlreadyClosed || !Number(ticketInfo?.Ticket_Id)) return;
     if (mappedScheduleStatus !== null && !isCurrentScheduleAlreadyCompleted && !isTicketClosed && !isAlreadyClosed) {
       const finalSchStatus = mappedScheduleStatus;
       if (targetSchId && !isNaN(Number(targetSchId))) {

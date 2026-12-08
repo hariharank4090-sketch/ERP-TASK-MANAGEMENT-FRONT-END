@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { getScheduleTickets, scheduleTicketId } from "./scheduleTickets";
+import { getTaskAssignmentKey } from "./taskAssignmentKey";
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import {
@@ -172,6 +174,7 @@ const getTimeInSeconds = (timeStr: any): number => {
 
 const removeDuplicates = <T extends {
   Id?: string;
+  AN_No?: number;
   Work_Id?: number;
   Sch_Id?: string | number;
   Task_Id?: string | number;
@@ -193,7 +196,10 @@ const removeDuplicates = <T extends {
       const empId = item.Emp_Id != null ? String(item.Emp_Id).trim() : "";
       const schTime = (item as any).Sch_Time != null ? String((item as any).Sch_Time).trim() : "";
 
-      if (schId && schId !== "0" && schId !== "null" && schId !== "undefined") {
+      const assignmentKey = getTaskAssignmentKey(item, assignDate);
+      if (assignmentKey) {
+        key = assignmentKey;
+      } else if (schId && schId !== "0" && schId !== "null" && schId !== "undefined") {
         key = `${schId}_${empId}_${assignDate}`;
       } else {
         key = `${taskId}_${empId}_${assignDate}_${schTime}`;
@@ -245,7 +251,7 @@ const fetchWorkStatuses = async (
               work.Tot_Minutes > 0) {
             if (work.Sch_Id) {
               const workDate = work.Work_Dt ? getDateOnly(work.Work_Dt) : "";
-                hasWorkKeysSet.add(`${work.Sch_Id}_${workDate}_${work.Emp_Id}`);
+                hasWorkKeysSet.add(`${work.Sch_Id}_${work.Task_Id}_${workDate}_${work.Emp_Id}`);
               }
             }
           }
@@ -262,6 +268,8 @@ const fetchWorkStatuses = async (
 
 const getAssignedTaskKey = (task: todayplanData): string => {
   const assignDate = task.Task_Assign_dt ? getDateOnly(task.Task_Assign_dt) : "";
+  const assignmentKey = getTaskAssignmentKey(task, assignDate);
+  if (assignmentKey) return assignmentKey;
   const schId = task.Sch_Id != null ? String(task.Sch_Id).trim() : "";
   if (schId && schId !== "0" && schId !== "null" && schId !== "undefined") {
     return `${schId}_${task.Emp_Id}_${assignDate}`;
@@ -271,7 +279,7 @@ const getAssignedTaskKey = (task: todayplanData): string => {
 
 const getWorkExistenceKey = (plan: todayplanData): string => {
   const planDate = plan.Task_Assign_dt ? getDateOnly(plan.Task_Assign_dt) : "";
-  return plan.Sch_Id ? `${plan.Sch_Id}_${planDate}_${plan.Emp_Id}` : "";
+  return plan.Sch_Id ? `${plan.Sch_Id}_${plan.Task_Id}_${planDate}_${plan.Emp_Id}` : "";
 };
 
 // ✅ SAME color logic as calendar view — reads from timerRunningKeys and hasWorkKeys
@@ -283,7 +291,7 @@ const getTaskBgColor = (
 ): string => {
   if (timerRunningKeys.has(planRowKey)) return "#e65100";
   const workKey = getWorkExistenceKey(plan);
-  if ((workKey && hasWorkKeys.has(workKey)) || Number(plan.Schedule_Sch_Status) === 3) return "#2e7d32";
+  if ((workKey && hasWorkKeys.has(workKey)) || Number(plan.Schedule_Sch_Status) === 3 || plan.Ticket_Status === "Closed") return "#2e7d32";
   return "#ffffff";
 };
 
@@ -312,6 +320,9 @@ const convertToTodayplanData = (task: AssignedTask): todayplanData => {
     Task_Desc: task.Task_Name || "",
     Task_Type_Id: task.Schedule_Task_Type_Id || 0,
     Task_Name: task.Task_Name || null,
+    Ticket_Id: task.Ticket_Id,
+    Ticket_Status: task.Ticket_Status,
+    Ticket_Subject: task.Ticket_Subject,
     Emp_Name: task.Emp_Name || undefined,
     Project_Name: task.Project_Name || undefined,
     Schedule_Sch_No: task.Schedule_Sch_No || "",
@@ -336,6 +347,10 @@ interface Employee {
 }
 
 interface AssignedTask {
+  Ticket_Id?: string | number | null;
+  Ticket_Status?: string | null;
+  Ticket_Subject?: string | null;
+
   Id: string;
   AN_No: number;
   Project_Id: string;
@@ -450,24 +465,24 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
         else if ((todayRes as any)?.items && Array.isArray((todayRes as any).items)) todayItems = (todayRes as any).items;
         else if (Array.isArray(todayRes)) todayItems = todayRes as AssignedTask[];
 
-        const todayData = todayItems;
-        const uniqueAssigned = removeDuplicates(todayData, "assigned");
-
-        const scopedA =
-          allowedEmpIds.size > 0
-            ? uniqueAssigned.filter((t) => allowedEmpIds.has(Number(t.Emp_Id)))
-            : uniqueAssigned;
-
         let workItems: any[] = [];
         if ((workRes as any)?.data?.items && Array.isArray((workRes as any).data.items)) workItems = (workRes as any).data.items;
         else if ((workRes as any)?.data && Array.isArray((workRes as any).data)) workItems = (workRes as any).data;
         else if ((workRes as any)?.items && Array.isArray((workRes as any).items)) workItems = (workRes as any).items;
         else if (Array.isArray(workRes)) workItems = workRes;
 
-        const processedWork = workItems.map((task: any) => ({
+        const normalizedWork = workItems.map((task: any) => ({
           ...task,
-          Task_Name: task.taskDetails?.Task_Name || task.Task_Name || `Task ${task.Task_Id}`,
+          Task_Name: task.Ticket_Subject || task.Task_Name || task.taskDetails?.Task_Name || `Task ${task.Task_Id}`,
         }));
+        const { assigned, executed: processedWork } = await getScheduleTickets(
+          todayItems, normalizedWork, schedulesRes || [], companyId
+        );
+        if (!isMounted.current || requestVersion !== requestVersionRef.current) return;
+        const uniqueAssigned = removeDuplicates(assigned, "assigned");
+        const scopedA = allowedEmpIds.size > 0
+          ? uniqueAssigned.filter((t) => allowedEmpIds.has(Number(t.Emp_Id)))
+          : uniqueAssigned;
         const uniqueExecuted = removeDuplicates(processedWork, "executed");
 
         const scopedE =
@@ -494,7 +509,7 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
               work.Work_Status === "In Progress" ||
               work.Tot_Minutes > 0)
           ) {
-            workKeys.add(`${work.Sch_Id}_${workDate}_${work.Emp_Id}`);
+            workKeys.add(`${work.Sch_Id}_${work.Task_Id}_${workDate}_${work.Emp_Id}`);
           }
 
           const isTimerRunning =
@@ -507,7 +522,7 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
               work.Work_Status === "In Progress");
           if (isTimerRunning && workDate) {
             if (work.Sch_Id) {
-              runningBySchKeys.add(`${work.Sch_Id}_${workDate}_${work.Emp_Id}`);
+              runningBySchKeys.add(`${work.Sch_Id}_${work.Task_Id}_${workDate}_${work.Emp_Id}`);
             }
             runningByTaskKeys.add(`${work.Task_Id}_${workDate}_${work.Emp_Id}`);
           }
@@ -517,9 +532,9 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
         for (const plan of scopedA) {
           const planDate = plan.Task_Assign_dt ? getDateOnly(plan.Task_Assign_dt) : "";
           if (!planDate) continue;
-          const schMatch = plan.Sch_Id && runningBySchKeys.has(`${plan.Sch_Id}_${planDate}_${plan.Emp_Id}`);
+          const schMatch = plan.Sch_Id && runningBySchKeys.has(`${plan.Sch_Id}_${plan.Task_Id}_${planDate}_${plan.Emp_Id}`);
           const taskMatch = runningByTaskKeys.has(`${plan.Task_Id}_${planDate}_${plan.Emp_Id}`);
-          if (schMatch || taskMatch) {
+          if (schMatch || (taskMatch && !(scheduleTicketId(plan) && Number(plan.Sch_Id) > 0))) {
             runningKeys.add(getAssignedTaskKey(convertToTodayplanData(plan)));
           }
         }

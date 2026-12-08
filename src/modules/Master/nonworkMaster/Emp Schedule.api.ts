@@ -138,6 +138,7 @@ export const getprojectschedule = async (
           schDate: item.schDate || item.Sch_Date,
           taskId: item.taskId || item.Task_Id,
           taskName: item.taskName || item.Task_Name,
+          Ticket_Id: Number(item.Ticket_Id ?? item.ticketId ?? item.Schedule_Ticket_Id) || null,
           taskTypeId: taskTypeId,
           taskType: taskTypeMap[taskTypeId] || 
                     item.Task_Type || 

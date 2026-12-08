@@ -100,7 +100,6 @@ import {
 import type {
   AttendanceResult,
   AttendanceSummary,
-  AttendanceStats as AttendanceStatsType,
   DateRangeParams,
   EmployeeOption,
   DeviceOption,
@@ -202,6 +201,33 @@ const formatPunchTimeTo12Hour = (punch: string | undefined): string => {
     return `${strHours}:${minutes} ${ampm}${rest}`;
   }
   return punch;
+};
+
+const formatWorkDuration = (employee: AttendanceResult): string => {
+  const punches = employee.AttendanceDetails?.trim()
+    ? employee.AttendanceDetails.split(",")
+    : [employee.Punch1, employee.Punch2, employee.Punch3, employee.Punch4, employee.Punch5, employee.Punch6];
+  const minutesPerDay = 24 * 60;
+  let clockIn: number | undefined;
+  let totalMinutes: number | undefined;
+
+  for (const punch of punches) {
+    const match = punch?.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?[\s:]+(in|out)\b/i);
+    if (!match) continue;
+
+    const minutes = Number(match[1]) * 60 + Number(match[2]);
+    if (match[3].toLowerCase() === "in") {
+      clockIn = minutes;
+    } else if (clockIn !== undefined) {
+      totalMinutes = (totalMinutes ?? 0) + (minutes - clockIn + minutesPerDay) % minutesPerDay;
+      clockIn = undefined;
+    }
+  }
+
+  if (totalMinutes === undefined) return "--:--";
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 };
 
 // Helper function for status chip color
@@ -2125,7 +2151,6 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
   const [summaryData, setSummaryData] = useState<AttendanceSummary | null>(
     null,
   );
-  const [statsData, setStatsData] = useState<AttendanceStatsType | null>(null);
   const [employeeOptions, setEmployeeOptions] = useState<EmployeeOption[]>([]);
   const [deviceOptions, setDeviceOptions] = useState<DeviceOption[]>([]);
   const [departmentList, setDepartmentList] = useState<DepartmentOption[]>([]);
@@ -2387,13 +2412,12 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
         setAttendanceRecords(finalRecords);
         setError(null);
 
-        const stats = await getAttendanceStats(
+        await getAttendanceStats(
           params.startDate,
           params.endDate,
           loadingOn,
           loadingOff,
         );
-        setStatsData(stats[0] || null);
         processDashboardData(finalRecords);
         
         const uniqueEmployees = finalRecords.reduce((acc: Array<{ id: string; name: string }>, record) => {
@@ -2748,13 +2772,12 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
       const today = format(new Date(), "yyyy-MM-dd");
       setFilterObj({ ...emptyDateRange, startDate: today, endDate: today });
 
-      const stats = await getAttendanceStats(
+      await getAttendanceStats(
         today,
         today,
         loadingOn,
         loadingOff,
       );
-      setStatsData(stats[0] || null);
       processDashboardData(finalRecords);
       
       const uniqueEmployees = finalRecords.reduce((acc: Array<{ id: string; name: string }>, record) => {
@@ -2951,13 +2974,12 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
       setAttendanceRecords(records);
       setFilterObj((prev) => ({ ...prev, startDate, endDate }));
 
-      const stats = await getAttendanceStats(
+      await getAttendanceStats(
         startDate,
         endDate,
         loadingOn,
         loadingOff,
       );
-      setStatsData(stats[0] || null);
       processDashboardData(records);
       
       const uniqueEmployees = records.reduce((acc: Array<{ id: string; name: string }>, record) => {
@@ -3515,111 +3537,6 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
         <Box sx={{ display: "flex", justifyContent: "center", mb: 2 }}>
           <CircularProgress size={24} />
         </Box>
-      )}
-
-      {statsData && (
-        <Grid container spacing={isMobile ? 1 : 2} sx={{ mb: 3 }}>
-          <Grid size={{ xs: 6, sm: 6, md: 2.4 }}>
-            <Card sx={{ boxShadow: 2 }}>
-              <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
-                <Typography color="textSecondary" gutterBottom variant="body2">
-                  Total
-                </Typography>
-                <Typography
-                  variant={isMobile ? "h6" : "h5"}
-                  component="div"
-                  sx={{ fontWeight: 600 }}
-                >
-                  {statsData.totalEmployees}
-                </Typography>
-                <Typography variant="caption" color="textSecondary">
-                  Male: {statsData.totalMale || 0} / Female:{" "}
-                  {statsData.totalFemale || 0}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid size={{ xs: 6, sm: 6, md: 2.4 }}>
-            <Card sx={{ bgcolor: "#e8f5e8", boxShadow: 2 }}>
-              <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
-                <Typography color="textSecondary" gutterBottom variant="body2">
-                  Present
-                </Typography>
-                <Typography
-                  variant={isMobile ? "h6" : "h5"}
-                  component="div"
-                  color="success.main"
-                  sx={{ fontWeight: 600 }}
-                >
-                  {statsData.totalPresent}
-                </Typography>
-                <Typography variant="caption" color="textSecondary">
-                  Male: {statsData.totalPresentMale || 0} / Female:{" "}
-                  {statsData.totalPresentFemale || 0}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid size={{ xs: 6, sm: 6, md: 2.4 }}>
-            <Card sx={{ bgcolor: "#ffebee", boxShadow: 2 }}>
-              <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
-                <Typography color="textSecondary" gutterBottom variant="body2">
-                  Absent
-                </Typography>
-                <Typography
-                  variant={isMobile ? "h6" : "h5"}
-                  component="div"
-                  color="error.main"
-                  sx={{ fontWeight: 600 }}
-                >
-                  {statsData.totalAbsent}
-                </Typography>
-                <Typography variant="caption" color="textSecondary">
-                  Male: {statsData.totalAbsentMale || 0} / Female:{" "}
-                  {statsData.totalAbsentFemale || 0}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid size={{ xs: 6, sm: 6, md: 2.4 }}>
-            <Card sx={{ bgcolor: "#fff3e0", boxShadow: 2 }}>
-              <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
-                <Typography color="textSecondary" gutterBottom variant="body2">
-                  Leave
-                </Typography>
-                <Typography
-                  variant={isMobile ? "h6" : "h5"}
-                  component="div"
-                  color="warning.main"
-                  sx={{ fontWeight: 600 }}
-                >
-                  {statsData.totalLeave}
-                </Typography>
-                <Typography variant="caption" color="textSecondary">
-                  Male: {statsData.totalLeaveMale || 0} / Female:{" "}
-                  {statsData.totalLeaveFemale || 0}
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-          <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
-            <Card sx={{ bgcolor: "#e3f2fd", boxShadow: 2 }}>
-              <CardContent sx={{ p: isMobile ? 1.5 : 2 }}>
-                <Typography color="textSecondary" gutterBottom variant="body2">
-                  Rate
-                </Typography>
-                <Typography
-                  variant={isMobile ? "h6" : "h5"}
-                  component="div"
-                  color="info.main"
-                  sx={{ fontWeight: 600 }}
-                >
-                  {statsData.attendanceRate}%
-                </Typography>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
       )}
 
       <Box
@@ -4210,6 +4127,14 @@ const FingerPrintMainPage: React.FC<PageProps> = ({
                   );
                 },
               })),
+              {
+                isVisible: 1 as const,
+                ColumnHeader: "Total Duration",
+                align: "center" as const,
+                isCustomCell: true,
+                Cell: ({ row }: { row: Record<string, unknown> }) =>
+                  formatWorkDuration(row as unknown as AttendanceResult),
+              },
               {
                 isVisible: 1 as const,
                 ColumnHeader: "Status",

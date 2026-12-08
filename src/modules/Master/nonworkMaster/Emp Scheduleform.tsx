@@ -740,7 +740,7 @@ const TodayTaskDialog: React.FC<Props> = ({
       <Grid container spacing={1.25}>
         <Grid size={{ xs: 12 }}>
           <Typography fontWeight={600} gutterBottom>Task Name</Typography>
-          <TextField fullWidth value={formData.Task_Name} disabled size="small" />
+          <TextField fullWidth value={ticketInfo?.Subject || formData.Task_Name} disabled size="small" />
           {formData.Sch_Id && (
             <FormControlLabel
               disabled={readOnly}

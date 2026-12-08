@@ -439,18 +439,12 @@ const removeDuplicates = <
   for (const item of items) {
     let key = "";
     if (type === "assigned") {
-      const assignDate =
+      const assignDate = (item as any)._calendarDate || getDateOnly(
         item.Task_Assign_dt ||
         (item as any).Schedule_Sch_Date ||
         (item as any).Sch_Date ||
         (item as any).Schedule_Sch_Start_Date
-          ? getDateOnly(
-              item.Task_Assign_dt ||
-              (item as any).Schedule_Sch_Date ||
-              (item as any).Sch_Date ||
-              (item as any).Schedule_Sch_Start_Date
-            )
-          : "";
+      );
       const schId = item.Sch_Id != null ? String(item.Sch_Id).trim() : "";
       const taskId = item.Task_Id != null ? String(item.Task_Id).trim() : "";
       const empId = item.Emp_Id != null ? String(item.Emp_Id).trim() : "";
@@ -1030,8 +1024,35 @@ const MyList = () => {
           : getProjectScheduleMaster().catch(() => fetchLink({ address: "masters/projectSchedule/", method: "GET" }));
       const taskTypePromise = taskTypeCacheByScope.get(scopeKey)!;
 
-      const [todayRes, workRes, scheduleRes, empRes, taskTypeRes, projectsRes] = await Promise.all([
-        getEnrichedTodayPlan(todayQueryParams, effectiveCompanyId),
+      const loadAssignedTasks = async () => {
+        if (activeView !== "Week" && activeView !== "Month") {
+          return normalizeArr(await getEnrichedTodayPlan(todayQueryParams, effectiveCompanyId));
+        }
+
+        const days: string[] = [];
+        const current = new Date(`${apiFrom}T00:00:00Z`);
+        for (let day = apiFrom; day <= apiTo; day = current.toISOString().slice(0, 10)) {
+          days.push(day);
+          current.setUTCDate(current.getUTCDate() + 1);
+        }
+
+        const tasks: any[] = [];
+        for (let offset = 0; offset < days.length; offset += 7) {
+          if (!mountedRef.current || requestVersionRef.current !== version) break;
+          const batch = await Promise.all(days.slice(offset, offset + 7).map(async (day) => {
+            const result = await getEnrichedTodayPlan({
+              from_Task_Assign_dt: day,
+              to_Task_Assign_dt: day,
+            }, effectiveCompanyId);
+            return normalizeArr(result).map((task) => ({ ...task, _calendarDate: day }));
+          }));
+          tasks.push(...batch.flat());
+        }
+        return tasks;
+      };
+
+      const [todayItems, workRes, scheduleRes, empRes, taskTypeRes, projectsRes] = await Promise.all([
+        loadAssignedTasks(),
         getEnrichedWorkMaster(workQueryParams, effectiveCompanyId),
         schedulePromise,
         empPromise,
@@ -1041,7 +1062,6 @@ const MyList = () => {
 
       if (!mountedRef.current || requestVersionRef.current !== version) return;
 
-      const todayItems = normalizeArr(todayRes);
       const workItems = normalizeArr(workRes);
       const scheduleItems = normalizeArr(scheduleRes);
       const empList = normalizeArr(empRes);
@@ -1170,7 +1190,7 @@ const MyList = () => {
         plan.Sch_Date ||
         plan.Schedule_Sch_Start_Date
       );
-      const checkDate = targetCheckDate || taskDate;
+      const checkDate = targetCheckDate || plan._calendarDate || taskDate;
       const rawSchId = plan.Sch_Id != null ? String(plan.Sch_Id).trim() : "";
       const masterSch = rawSchId ? scheduleBySchId.get(rawSchId) : undefined;
       if (!isScheduleCompletedForNextDate(plan, masterSch ? [masterSch] : EMPTY_LIST, checkDate)) {
@@ -1215,7 +1235,8 @@ const MyList = () => {
     for (const aTask of filteredAssignedTasks) {
       assignedExecutions.set(aTask, []);
       const rawADate = getDateOnly(aTask.Task_Assign_dt || aTask.Schedule_Sch_Date || aTask.Sch_Date || aTask.Schedule_Sch_Start_Date);
-      const aDate = (viewDayDate && (!rawADate || rawADate <= viewDayDate)) ? viewDayDate : rawADate;
+      const aDate = aTask._calendarDate ||
+        ((viewDayDate && (!rawADate || rawADate <= viewDayDate)) ? viewDayDate : rawADate);
       if (!aDate) continue;
       const aSchId = String(aTask.Sch_Id || "");
       const aTaskId = String(aTask.Task_Id || "");
@@ -1286,7 +1307,8 @@ const MyList = () => {
         null;
 
       const rawDate = getDateOnly(task.Task_Assign_dt || task.Schedule_Sch_Date || task.Sch_Date || task.Schedule_Sch_Start_Date);
-      const date = (viewDayDate && (!rawDate || rawDate <= viewDayDate)) ? viewDayDate : rawDate;
+      const date = task._calendarDate ||
+        ((viewDayDate && (!rawDate || rawDate <= viewDayDate)) ? viewDayDate : rawDate);
       if (!date) return;
       const taskId = String(task.Task_Id || "");
       const empId = Number(task.Emp_Id);
@@ -1395,13 +1417,17 @@ const MyList = () => {
       if (!date) return;
       const masterSch = scheduleBySchId.get(String(exTask.Sch_Id ?? "").trim());
       const isTicketSchedule =
-        Number(exTask.Ticket_Id || exTask.Schedule_Ticket_Id || masterSch?.Ticket_Id || masterSch?.ticketId) > 0 ||
-        /TCK-\d+/i.test(String(exTask.Schedule_Sch_No || masterSch?.Sch_No || masterSch?.schNo || ""));
+        [exTask.Ticket_Id, exTask.Schedule_Ticket_Id, exTask.ticketId, masterSch?.Ticket_Id, masterSch?.ticketId]
+          .some((id) => Number(id) > 0) ||
+        [exTask.Schedule_Sch_No, exTask.Sch_No, masterSch?.Sch_No, masterSch?.schNo]
+          .some((number) => /TCK-\d+/i.test(String(number ?? "")));
       const assignedStart = isTicketSchedule
-        ? masterSch?.Sch_Est_Start_Time || masterSch?.schEstStartTime || exTask.Sch_Est_Start_Time || null
+        ? masterSch?.Sch_Est_Start_Time || masterSch?.schEstStartTime ||
+          exTask.Sch_Est_Start_Time || exTask.Schedule_Sch_Est_Start_Time || null
         : null;
       const assignedEnd = isTicketSchedule
-        ? masterSch?.Sch_Est_End_Time || masterSch?.schEstEndTime || exTask.Sch_Est_End_Time || null
+        ? masterSch?.Sch_Est_End_Time || masterSch?.schEstEndTime ||
+          exTask.Sch_Est_End_Time || exTask.Schedule_Sch_Est_End_Time || null
         : null;
       const assignedStatus = isTicketSchedule
         ? assignedStatusConfig[Number(masterSch?.Sch_Status ?? masterSch?.schStatus)]

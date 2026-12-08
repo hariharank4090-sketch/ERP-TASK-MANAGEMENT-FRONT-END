@@ -5,8 +5,10 @@ import CreditListPage from '../../../src/modules/TodayPlan/CreditListPage';
 import { mockUser, renderWithProviders } from '../../../src/test/test-utils';
 
 vi.mock('../../../src/modules/TodayPlan/todayplan.api', () => ({
+  clearCaches: vi.fn(),
   getEnrichedTodayPlan: vi.fn().mockResolvedValue([]),
   getEmployeeDropdown: vi.fn().mockResolvedValue([]),
+  getProjectDropdown: vi.fn().mockResolvedValue([]),
   getEnrichedWorkMaster: vi.fn().mockResolvedValue([]),
   getWorkMaster: vi.fn().mockResolvedValue([]),
   getProjectScheduleMaster: vi.fn().mockResolvedValue([]),

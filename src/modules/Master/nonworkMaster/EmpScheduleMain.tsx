@@ -410,8 +410,9 @@ const EmpSchedulesMainPage: React.FC = () => {
         Schedule_Start_Date: schedule.schStartDate,
         Schedule_End_Date: schedule.schEndDate,
         Task_Name: schedule.taskName,
+        Ticket_Id: schedule.Ticket_Id ?? work.Ticket_Id,
         // Ensure Emp_Name is populated from employee map if not present
-        Emp_Name: work.Emp_Name || getEmployeeName(work.Emp_Id),
+        Emp_Name: employeeMap.get(Number(work.Emp_Id)) || work.Emp_Name || getEmployeeName(work.Emp_Id),
       }));
     } catch (err) {
       console.error("Error fetching work details:", err);
@@ -813,7 +814,7 @@ const EmpSchedulesMainPage: React.FC = () => {
   // FETCH EXISTING WORK FOR TODAY
   // ─────────────────────────────────────────────────────────
 
-  const fetchExistingWork = async (schId: number, workDate: string) => {
+  const fetchExistingWork = async (schId: number, taskId: number, workDate: string) => {
     try {
       const empId = localStorage.getItem("Emp_Id");
       if (!empId) return null;
@@ -823,19 +824,13 @@ const EmpSchedulesMainPage: React.FC = () => {
         method: "GET",
       });
 
-      if (
-        response?.success === true &&
-        Array.isArray(response.data) &&
-        response.data.length > 0
-      ) {
-        return response.data[0];
-      }
-
-      if (response?.data && !Array.isArray(response.data)) {
-        return response.data;
-      }
-
-      return null;
+      if (!response?.success || !response.data) return null;
+      const rows = Array.isArray(response.data) ? response.data : [response.data];
+      return rows.find((work) =>
+        Number(work.Sch_Id) === schId &&
+        Number(work.Task_Id) === taskId &&
+        Number(work.Emp_Id) === Number(empId)
+      ) ?? null;
     } catch (err) {
       console.error("Error fetching existing work:", err);
       return null;
@@ -856,12 +851,13 @@ const EmpSchedulesMainPage: React.FC = () => {
       setDialogLoading(true);
 
       const todayDate = new Date().toISOString().split("T")[0];
-      const existing = await fetchExistingWork(Number(row.schId), todayDate);
+      const existing = await fetchExistingWork(Number(row.schId), Number(row.taskId), todayDate);
 
       const planData = {
         Sch_Id: row.schId,
         Task_Id: row.taskId,
         Task_Name: row.taskName,
+        Ticket_Id: row.Ticket_Id,
         Schedule_Task_Sch_Timer_Based: row.taskSchTimerBased,
         Sch_No: row.schNo,
         Sch_Status: row.schStatus,

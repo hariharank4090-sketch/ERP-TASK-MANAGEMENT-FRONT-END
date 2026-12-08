@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { getScheduleTickets, matchesAssignmentSchedule, scheduleTicketId } from "../../TodayPlan/scheduleTickets";
+import { getTaskAssignmentKey } from "../../TodayPlan/taskAssignmentKey";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 
 import {
@@ -108,12 +110,21 @@ const extractSentinelTime = (
 
 const combineDateWithTime = (
   datePart: any,
-  timePart: any
+  timePart: any,
+  matchDisplayedTime = false,
 ): string | null => {
   if (!datePart || !timePart) return null;
   try {
     const dateOnly = getDateOnly(datePart);
     if (!dateOnly) return null;
+    if (matchDisplayedTime) {
+      const time = getTimeInSeconds(timePart);
+      if (time === Number.MAX_SAFE_INTEGER) return null;
+      const clock = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60]
+        .map((part) => String(part).padStart(2, "0"))
+        .join(":");
+      return `${dateOnly}T${clock}`;
+    }
     const t = extractSentinelTime(timePart);
     if (t) {
       const hh = String(t.hours).padStart(2, "0");
@@ -228,6 +239,8 @@ const removeDuplicates = <
     Task_Id?: string | number;
     Emp_Id?: number;
     Task_Assign_dt?: string;
+    _calendarDate?: string;
+    AN_No?: number;
     Work_Dt?: string;
   }
 >(
@@ -239,7 +252,7 @@ const removeDuplicates = <
     const item = items[i];
     let key = "";
     if (type === "assigned") {
-      const assignDate = getDateOnly(
+      const assignDate = item._calendarDate || getDateOnly(
         item.Task_Assign_dt ||
         (item as any).Schedule_Sch_Date ||
         (item as any).Sch_Date ||
@@ -248,10 +261,11 @@ const removeDuplicates = <
       const empId = String(item.Emp_Id ?? (item as any).emp_id ?? "").trim();
       const taskId = String(item.Task_Id ?? (item as any).task_id ?? "").trim();
       const schId = String(item.Sch_Id ?? (item as any).sch_id ?? "").trim();
-      key = schId && schId !== "0" && schId !== "null"
+      const assignmentKey = getTaskAssignmentKey(item, assignDate);
+      key = assignmentKey ?? (schId && schId !== "0" && schId !== "null"
         ? `${empId}_${taskId}_${schId}_${assignDate}`
-        : `${empId}_${taskId}_${assignDate}`;
-      if (!empId && !taskId && !schId) {
+        : `${empId}_${taskId}_${assignDate}`);
+      if (!assignmentKey && !empId && !taskId && !schId) {
         key = (item as any).Id || String(i);
       }
     } else {
@@ -300,6 +314,10 @@ interface Employee {
 }
 
 interface AssignedTask {
+  Ticket_Id?: string | number | null;
+  Ticket_Status?: string | null;
+  Ticket_Subject?: string | null;
+
   Id: string;
   AN_No: number;
   Project_Id: string;
@@ -309,6 +327,7 @@ interface AssignedTask {
   Assigned_Emp_Id: string | null;
   Emp_Id: number;
   Task_Assign_dt: string;
+  _calendarDate?: string;
   Sch_Period: string | null;
   Sch_Time: string;
   EN_Time: string;
@@ -330,6 +349,10 @@ interface AssignedTask {
 }
 
 interface ExecutedTask {
+  Ticket_Id?: string | number | null;
+  Ticket_Status?: string | null;
+  Ticket_Subject?: string | null;
+
   Work_Id: number;
   Sch_Id: number;
   Task_Id: number;
@@ -387,15 +410,15 @@ const getAssignedTaskKey = (task: AssignedTask): string => {
   const schId = task.Sch_Id != null && task.Sch_Id !== "" && task.Sch_Id !== "0" && task.Sch_Id !== "null"
     ? String(task.Sch_Id).trim()
     : "";
-  const d = getDateOnly(
+  const d = task._calendarDate || getDateOnly(
     task.Task_Assign_dt ||
     task.Schedule_Sch_Date ||
     task.Sch_Date ||
     task.Schedule_Sch_Start_Date
   );
-  return schId
+  return getTaskAssignmentKey(task, d) ?? (schId
     ? `${task.Emp_Id}_${task.Task_Id}_${schId}_${d}`
-    : `${task.Emp_Id}_${task.Task_Id}_${d}`;
+    : `${task.Emp_Id}_${task.Task_Id}_${d}`);
 };
 
 /* ================================================================
@@ -493,6 +516,44 @@ const normalizeArrayRes = <T = any>(res: any): T[] => {
   return [];
 };
 
+const loadAssignedCalendarDays = async (
+  start: string,
+  end: string,
+  companyId: number | null | undefined,
+): Promise<AssignedTask[]> => {
+  if (start === end) {
+    const response = await getEnrichedTodayPlan({
+      from_Task_Assign_dt: start,
+      to_Task_Assign_dt: end,
+    }, companyId);
+    return normalizeArrayRes<AssignedTask>(response);
+  }
+
+  const days: string[] = [];
+  const date = new Date(`${start}T00:00:00Z`);
+  for (let day = getDateOnly(date); day && day <= end; day = getDateOnly(date)) {
+    days.push(day);
+    date.setUTCDate(date.getUTCDate() + 1);
+  }
+
+  const tasks: AssignedTask[] = [];
+  // Use the same single-day query as List view so recurring schedules appear on each returned day.
+  for (let offset = 0; offset < days.length; offset += 7) {
+    const batch = await Promise.all(days.slice(offset, offset + 7).map(async (day) => {
+      const response = await getEnrichedTodayPlan({
+        from_Task_Assign_dt: day,
+        to_Task_Assign_dt: day,
+      }, companyId);
+      return normalizeArrayRes<AssignedTask>(response).map((task) => ({
+        ...task,
+        _calendarDate: day,
+      }));
+    }));
+    tasks.push(...batch.flat());
+  }
+  return tasks;
+};
+
 const computeWorkStatusesFast = (
   tasks: AssignedTask[],
   workList: any[]
@@ -529,7 +590,7 @@ const computeWorkStatusesFast = (
 
   for (const plan of tasks) {
     const planRowKey = getAssignedTaskKey(plan);
-    const planDate = getDateOnly(
+    const planDate = plan._calendarDate || getDateOnly(
       plan.Task_Assign_dt ||
       plan.Schedule_Sch_Date ||
       plan.Sch_Date ||
@@ -541,12 +602,15 @@ const computeWorkStatusesFast = (
       ? bySchEmpDate.get(`${String(plan.Sch_Id)}_${empStr}_${planDate}`)
       : undefined;
     const taskMatches = byTaskEmpDate.get(`${String(plan.Task_Id)}_${empStr}_${planDate}`);
-    const matched = schMatches && taskMatches
-      ? [...new Set([...schMatches, ...taskMatches])]
-      : (schMatches || taskMatches);
+    const matched = scheduleTicketId(plan) && Number(plan.Sch_Id) > 0
+      ? schMatches
+      : schMatches && taskMatches
+        ? [...new Set([...schMatches, ...taskMatches])]
+        : schMatches || taskMatches;
     if (!matched) continue;
 
     for (const work of matched) {
+      if (!matchesAssignmentSchedule(plan, work)) continue;
       const isCompleted = work.Work_Status === "Completed" || String(work.Work_Status) === "3";
       const isInProgress =
         work.Work_Status === "In Progress" ||
@@ -634,7 +698,7 @@ const getSnapshotRangeData = (
     if (!d || (allowedEmpIds.size > 0 && !allowedEmpIds.has(Number(w.Emp_Id)))) continue;
     const normalized = {
       ...w,
-      Task_Name: w.taskDetails?.Task_Name || w.Task_Name || `Task ${w.Task_Id}`,
+      Task_Name: w.Ticket_Subject || w.Task_Name || w.taskDetails?.Task_Name || `Task ${w.Task_Id}`,
     };
     if (d >= eStart && d <= eEndMax) rangeWorkRaw.push(normalized);
     if (d >= aStart && d <= aEndMax) statusWorkRaw.push(normalized);
@@ -726,16 +790,11 @@ const getInitialTodayTaskState = (
 // Helper to get inclusive end date string for FullCalendar exclusive endStr (e.g. Day view has endStr = next day)
 const getInclusiveEndDate = (start: string, end: string): string => {
   if (!end || end <= start) return start;
-  const s = new Date(start + "T00:00:00");
-  const e = new Date(end + "T00:00:00");
-  const diffDays = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24));
-  if (diffDays === 1) {
-    // Single day view where endStr is exclusive (start + 1 day) -> inclusive end is start
-    return start;
-  }
-  // For multi-day views (week/month), subtract 1 day from exclusive endStr
-  e.setDate(e.getDate() - 1);
-  return getDateOnly(e);
+  // Calendar bounds are date-only strings. Subtract a calendar day without
+  // shifting local midnight across a date boundary when formatting in UTC.
+  const inclusiveEnd = new Date(`${end}T00:00:00Z`);
+  inclusiveEnd.setUTCDate(inclusiveEnd.getUTCDate() - 1);
+  return getDateOnly(inclusiveEnd);
 };
 
 const CreditListPage = () => {
@@ -780,8 +839,10 @@ const CreditListPage = () => {
   //    count always reflects what is actually shown on screen, including when
   //    the user navigates to a different date with prev/next.
   const [assignedViewStart, setAssignedViewStart] = useState<string>(initialTodayStr);
+  const [assignedDayGrid, setAssignedDayGrid] = useState(false);
   const [assignedViewEnd, setAssignedViewEnd] = useState<string>(initialTodayStr);
   const [executedViewStart, setExecutedViewStart] = useState<string>(initialTodayStr);
+  const [executedDayGrid, setExecutedDayGrid] = useState(false);
   const [executedViewEnd, setExecutedViewEnd] = useState<string>(initialTodayStr);
 
   const viewDatesRef = useRef({
@@ -910,9 +971,9 @@ const CreditListPage = () => {
           }))
           : Promise.resolve(null);
 
-        const [empRes, todayRes, workRes, projectsRes, schedulesRes, extraWorkRes] = await Promise.all([
+        const [empRes, todayItems, workRes, projectsRes, schedulesRes, extraWorkRes] = await Promise.all([
           empPromise,
-          getEnrichedTodayPlan({ from_Task_Assign_dt: aStart, to_Task_Assign_dt: aEnd }, cid),
+          loadAssignedCalendarDays(aStart, aEnd, cid),
           getEnrichedWorkMaster({ fromDate: eStart, toDate: eEnd }, cid),
           projPromise,
           schedulePromise,
@@ -931,23 +992,26 @@ const CreditListPage = () => {
 
         const allowedEmpIds = new Set<number>(empList.map((e) => Number(e.Emp_Id)));
 
-        const todayItems = normalizeArrayRes<AssignedTask>(todayRes);
         const scopedToday =
           allowedEmpIds.size > 0
             ? todayItems.filter((t) => allowedEmpIds.has(Number(t.Emp_Id)))
             : todayItems;
-        const scopedA = removeDuplicates(scopedToday, "assigned");
 
         const workItems = normalizeArrayRes<ExecutedTask>(workRes);
         const scopedWork =
           allowedEmpIds.size > 0
             ? workItems.filter((t) => allowedEmpIds.has(Number(t.Emp_Id)))
             : workItems;
-        const processedWork = scopedWork.map((task: ExecutedTask) => {
+        const normalizedWork = scopedWork.map((task: ExecutedTask) => {
           const resolvedName =
-            task.taskDetails?.Task_Name || task.Task_Name || `Task ${task.Task_Id}`;
+            task.Ticket_Subject || task.Task_Name || task.taskDetails?.Task_Name || `Task ${task.Task_Id}`;
           return task.Task_Name === resolvedName ? task : { ...task, Task_Name: resolvedName };
         });
+        const { assigned, executed: processedWork } = await getScheduleTickets(
+          scopedToday, normalizedWork, schedulesArr, cid
+        );
+        if (!isMounted.current || requestVersionRef.current !== version) return;
+        const scopedA = removeDuplicates(assigned, "assigned");
         const scopedE = removeDuplicates(processedWork, "executed");
 
         const statusWorkSource = extraWorkRes && (extraWorkRes as any).success
@@ -1261,6 +1325,20 @@ const CreditListPage = () => {
   }, [currentCompany, employees, user]);
   const employeeFilter = isAdmin ? (selectedEmployee ? Number(selectedEmployee) : null) : ownEmployeeId;
 
+  const getAssignedCalendarDate = useCallback((task: AssignedTask) => {
+    if (assignedViewStart && (!assignedViewEnd ||
+      getInclusiveEndDate(assignedViewStart, assignedViewEnd) === assignedViewStart)) {
+      return assignedViewStart;
+    }
+
+    return task._calendarDate || getDateOnly(
+      task.Task_Assign_dt ||
+      task.Schedule_Sch_Date ||
+      task.Sch_Date ||
+      task.Schedule_Sch_Start_Date
+    ) || assignedViewStart;
+  }, [assignedViewStart, assignedViewEnd]);
+
   const filteredAssigned = useMemo(() => {
     const result: AssignedTask[] = [];
     const seenTaskKeys = new Set<string>();
@@ -1269,17 +1347,11 @@ const CreditListPage = () => {
       if (employeeFilter !== null && (!employeeFilter || Number(plan.Emp_Id) !== employeeFilter)) continue;
       if (!isProjectActive(plan)) continue;
 
-      const planDate = assignedViewStart || getDateOnly(
-        plan.Task_Assign_dt ||
-        plan.Schedule_Sch_Date ||
-        plan.Sch_Date ||
-        plan.Schedule_Sch_Start_Date
-      );
       if (
         isScheduleCompletedForNextDate(
           plan,
           projectSchedules,
-          planDate,
+          getAssignedCalendarDate(plan),
           scopedExecuted
         )
       ) {
@@ -1303,7 +1375,7 @@ const CreditListPage = () => {
       return getTimeInSeconds(aEnd) - getTimeInSeconds(bEnd);
     });
     return result;
-  }, [scopedAssigned, employeeFilter, isProjectActive, projectSchedules, assignedViewStart, scopedExecuted]);
+  }, [scopedAssigned, employeeFilter, isProjectActive, projectSchedules, getAssignedCalendarDate, scopedExecuted]);
 
   const filteredExecuted = useMemo(
     () =>
@@ -1363,7 +1435,8 @@ const CreditListPage = () => {
         const schId = task.Sch_Id != null && task.Sch_Id !== "" && task.Sch_Id !== "0" && task.Sch_Id !== "null"
           ? String(task.Sch_Id).trim()
           : "";
-        const masterSch = schId ? scheduleBySchId.get(schId) : null;
+        const schedule = schId ? scheduleBySchId.get(schId) : null;
+        const masterSch = matchesAssignmentSchedule(task, schedule) ? schedule : null;
 
         const startTimeRaw =
           task.Sch_Time ||
@@ -1381,29 +1454,19 @@ const CreditListPage = () => {
           masterSch?.Sch_Est_End_Time ||
           null;
 
-        const rawTaskDate = getDateOnly(
-          task.Task_Assign_dt ||
-          (task as any).Schedule_Sch_Date ||
-          (task as any).Sch_Date ||
-          (task as any).Schedule_Sch_Start_Date
-        );
-        // If viewing a single day (e.g. listDay / timeGridDay) where tasks are fetched for that day,
-        // align event date to assignedViewStart so FullCalendar displays it on the selected day
-        const taskDate = (assignedViewStart && (!assignedViewEnd || assignedViewStart === assignedViewEnd || getInclusiveEndDate(assignedViewStart, assignedViewEnd) === assignedViewStart))
-          ? assignedViewStart
-          : (rawTaskDate || assignedViewStart);
+        const taskDate = getAssignedCalendarDate(task);
 
         const key = getAssignedTaskKey(task);
 
-        const start = (taskDate && startTimeRaw) ? combineDateWithTime(taskDate, startTimeRaw) : null;
-        const end = (taskDate && endTimeRaw) ? combineDateWithTime(taskDate, endTimeRaw) : null;
+        const start = combineDateWithTime(taskDate, startTimeRaw, assignedDayGrid);
+        const end = combineDateWithTime(taskDate, endTimeRaw, assignedDayGrid);
 
         const displayStartTime = formatTime(startTimeRaw);
         const displayEndTime = formatTime(endTimeRaw);
 
         const isRunning = timerRunningKeys.has(key) || dbRunningKeys.has(key);
         const hasWork = hasWorkKeys.has(key);
-        const isCompleted = Number(task.Schedule_Sch_Status) === 3 || hasWork;
+        const isCompleted = task.Ticket_Status === "Closed" || Number(task.Schedule_Sch_Status) === 3 || hasWork;
 
         // ✅ Color computed from state — updates instantly when timer starts/stops
         let bgColor = "#1976d2";
@@ -1466,7 +1529,8 @@ const CreditListPage = () => {
           event: eventItem,
           taskDate,
           taskName: taskName.toLowerCase(),
-          taskId,
+          taskId: getTaskAssignmentKey(task, taskDate) ??
+            (scheduleTicketId(task) ? `schedule:${task.Sch_Id || scheduleTicketId(task)}` : taskId),
           empId,
           displayStartTime,
           displayEndTime,
@@ -1519,7 +1583,7 @@ const CreditListPage = () => {
 
       return uniqueEvents;
     },
-    [filteredAssigned, scheduleBySchId, assignedViewStart, assignedViewEnd, timerRunningKeys, dbRunningKeys, hasWorkKeys]
+    [filteredAssigned, scheduleBySchId, getAssignedCalendarDate, assignedDayGrid, timerRunningKeys, dbRunningKeys, hasWorkKeys]
   );
 
   const executedEvents: EventInput[] = useMemo(
@@ -1533,8 +1597,8 @@ const CreditListPage = () => {
             Boolean(task.Start_Time));
         const endRaw = isTimerRunning ? null : (task.End_Time || task.Sch_Est_End_Time || null);
 
-        const start = startRaw ? combineDateWithTime(task.Work_Dt, startRaw) : null;
-        const end = endRaw ? combineDateWithTime(task.Work_Dt, endRaw) : null;
+        const start = combineDateWithTime(task.Work_Dt, startRaw, executedDayGrid);
+        const end = combineDateWithTime(task.Work_Dt, endRaw, executedDayGrid);
 
         const badge = getExecutedBadge(task.Work_Status);
         let bgColor = "#9e9e9e";
@@ -1551,7 +1615,7 @@ const CreditListPage = () => {
         const workDate = (executedViewStart && (!executedViewEnd || executedViewStart === executedViewEnd || getInclusiveEndDate(executedViewStart, executedViewEnd) === executedViewStart))
           ? executedViewStart
           : (rawWorkDate || executedViewStart);
-        const exKey = task.Work_Id || `${task.Task_Id}_${task.Emp_Id}_${workDate}`;
+        const exKey = task.Work_Id || `${task.Sch_Id}_${task.Task_Id}_${task.Emp_Id}_${workDate}`;
 
         if (start) {
           return {
@@ -1590,7 +1654,7 @@ const CreditListPage = () => {
           },
         };
       }),
-    [filteredExecuted]
+    [filteredExecuted, executedDayGrid]
   );
 
   // ✅ Count only events whose date falls within the current visible range.
@@ -1627,11 +1691,19 @@ const CreditListPage = () => {
     const task = info.event.extendedProps;
 
     const plan = {
+      Id: task.Id,
       SNo: task.SNo,
+      Work_Id: task.Work_Id,
       AN_No: task.AN_No || task.Work_Id || task.Id,
       Sch_Id: task.Sch_Id,
       Task_Id: task.Task_Id,
       Task_Name: task.Task_Name || `Task ${task.Task_Id}`,
+      Ticket_Id: task.Ticket_Id,
+      Ticket_Status: task.Ticket_Status,
+      Ticket_Subject: task.Ticket_Subject,
+      Schedule_Sch_Status: task.Schedule_Sch_Status,
+      Sch_Status: task.Sch_Status,
+      Sch_Comp_Date: task.Sch_Comp_Date || task.Schedule_Sch_Comp_Date,
       Emp_Id: task.Emp_Id,
       Emp_Name: task.Emp_Name || "",
       Sch_Time: task.type === "executed"
@@ -2163,6 +2235,7 @@ const CreditListPage = () => {
                       events={assignedEvents}
                       eventOrder="_sortOrder"
                       eventContent={renderAssignedEvent}
+                      views={{ timeGridDay: { eventMinHeight: 0 } }}
                       headerToolbar={{
                         left: "prev,next today",
                         center: "title",
@@ -2205,6 +2278,7 @@ const CreditListPage = () => {
                         const endDate = getDateOnly(arg.endStr);
                         setAssignedViewStart(startDate);
                         setAssignedViewEnd(endDate);
+                        setAssignedDayGrid(arg.view.type === "timeGridDay");
                       }}
                     />
                   </Box>
@@ -2418,6 +2492,7 @@ const CreditListPage = () => {
                       initialDate={executedInitialDate}
                       events={executedEvents}
                       eventContent={renderExecutedEvent}
+                      views={{ timeGridDay: { eventMinHeight: 0 } }}
                       headerToolbar={{
                         left: "prev,next today",
                         center: "title",
@@ -2458,6 +2533,7 @@ const CreditListPage = () => {
                         const endDate = getDateOnly(arg.endStr);
                         setExecutedViewStart(startDate);
                         setExecutedViewEnd(endDate);
+                        setExecutedDayGrid(arg.view.type === "timeGridDay");
                       }}
                     />
                   </Box>

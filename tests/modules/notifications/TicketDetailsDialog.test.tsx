@@ -52,7 +52,7 @@ describe('TicketDetailsDialog Component', () => {
     expect(screen.getByText('Jane Staff')).toBeInTheDocument();
   });
 
-  it('reuses the existing single schedule without creating a duplicate row when a 2nd employee confirms the same ticket', async () => {
+  it('creates a separate task and schedule when a second employee confirms the same ticket', async () => {
     const schedules: Array<Record<string, unknown>> = [
       {
         Sch_Id: 501,
@@ -65,8 +65,9 @@ describe('TicketDetailsDialog Component', () => {
     const scheduleEmps: Array<Record<string, unknown>> = [{ Sch_Id: 501, Emp_Id: 45 }];
 
     vi.mocked(fetchLink).mockImplementation((async ({ address, method, bodyData }: { address: string; method?: string; bodyData?: Record<string, unknown> }) => {
-      if (String(address) === 'masters/tasks' && method === 'POST') {
-        return { success: true, data: { Task_Id: 300 } };
+      if (String(address) === 'masters/tasks/' && method === 'POST') {
+        expect(bodyData?.Task_Name).toBe('Multi Employee Ticket');
+        return { success: true, data: { Task_Id: 302 } };
       }
       if (address === 'masters/employees' && method === 'GET') {
         return { success: true, data: [{ User_Mgt_Id: 1, Emp_Id: 46 }] };
@@ -77,11 +78,14 @@ describe('TicketDetailsDialog Component', () => {
       if (String(address) === 'masters/projectScheduleEmp/list' && method === 'GET') {
         return { success: true, data: scheduleEmps };
       }
-      if (String(address) === 'masters/projectSchedule/' && method === 'POST') {
-        schedules.push({ Sch_Id: 502, Sch_No: `${String(bodyData?.Sch_No).slice(0, 35)}-502` });
-        return { success: true, data: [] };
+      if (String(address).startsWith('masters/ticketTasks?') && method === 'GET') {
+        return { success: true, data: [{ Ticket_Id: 101, Employee_Involved_Id: 46, Task_Id: 298 }] };
       }
-      if (String(address) === 'masters/projectSchedule?taskId=300' && method === 'GET') {
+      if (String(address) === 'masters/projectSchedule/' && method === 'POST') {
+        schedules.push({ Sch_Id: 502, Task_Id: 302, Ticket_Id: 101, Sch_No: `${String(bodyData?.Sch_No).slice(0, 35)}-502` });
+        return { success: true, data: { Sch_Id: 501, Task_Id: 300, Ticket_Id: 101 } };
+      }
+      if (String(address) === 'masters/projectSchedule?taskId=302' && method === 'GET') {
         return { success: true, data: { data: schedules } };
       }
       return { success: true, data: [] };
@@ -100,7 +104,7 @@ describe('TicketDetailsDialog Component', () => {
       ticketCode: 'TCK-0101',
       subject: 'Multi Employee Ticket',
       status: 'in progress',
-      description: 'Needs single schedule without duplicates',
+      description: 'Needs a separate schedule for each employee',
       rawEstSchStartDate: dueDate + 'T12:00:00',
       rawEstSchEndDate: dueDate + 'T12:00:00',
       confirmUserId: '1',
@@ -122,23 +126,29 @@ describe('TicketDetailsDialog Component', () => {
       expect(onConfirmSuccessMock).toHaveBeenCalledTimes(1);
     });
 
-    // Must NOT create a duplicate schedule row for the same ticket
     const createScheduleCall = vi
       .mocked(fetchLink)
       .mock.calls.find(
         ([arg]) => arg.address === 'masters/projectSchedule/' && arg.method === 'POST'
       );
-    expect(createScheduleCall).toBeUndefined();
+    expect(createScheduleCall?.[0].bodyData).toMatchObject({
+      Sch_No: `SCH-${new Date().getFullYear()}-TCK-0101-E46`,
+      Ticket_Id: 101,
+      Task_Id: 302,
+    });
 
-    // Must assign both the existing employee and the 2nd employee to the single existing schedule 501
     const assignEmpCall = vi
       .mocked(fetchLink)
       .mock.calls.find(
         ([arg]) => arg.address === 'masters/projectScheduleEmp/create' && arg.method === 'POST'
       );
     expect(assignEmpCall).toBeDefined();
-    expect((assignEmpCall![0].bodyData as Record<string, unknown>).Sch_Id).toBe(501);
-    expect((assignEmpCall![0].bodyData as Record<string, unknown>).Emp_Ids).toEqual([45, 46]);
+    expect(assignEmpCall?.[0].bodyData).toMatchObject({ Sch_Id: 502, Task_Id: 302, Emp_Ids: [46] });
+    expect(fetchLink).toHaveBeenCalledWith(expect.objectContaining({
+      address: 'masters/ticketTasks',
+      method: 'POST',
+      bodyData: expect.objectContaining({ Ticket_Id: 101, Task_Id: 302, Employee_Involved_Id: 46 }),
+    }));
     expect((assignEmpCall![0].bodyData as { taskDates: string[] }).taskDates[0]).toBe(today);
     expect(vi.mocked(fetchLink).mock.calls.some(
       ([arg]) => arg.address === 'masters/ticketTasks/getEmpId/1'
@@ -149,11 +159,18 @@ describe('TicketDetailsDialog Component', () => {
   });
 
   it('creates only one schedule row when confirming a new ticket for the first time', async () => {
-    const schedules: Array<Record<string, unknown>> = [];
+    const schedules: Array<Record<string, unknown>> = [{
+      Sch_Id: 500,
+      Ticket_Id: 201,
+      Task_Id: 299,
+      Sch_No: `SCH-${new Date().getFullYear()}-TCK-0202-E46`,
+    }];
 
     vi.mocked(fetchLink).mockImplementation((async ({ address, method, bodyData }: { address: string; method?: string; bodyData?: Record<string, unknown> }) => {
-      if (String(address) === 'masters/tasks' && method === 'POST') {
-        return { success: true, data: { Task_Id: 301 } };
+      if (String(address) === 'masters/tasks/' && method === 'POST') {
+        expect(bodyData?.Created_By).toBe(1);
+        expect(bodyData?.Task_Name).toBe('Single Schedule Ticket');
+        return { success: true, data: { insertId: 301 } };
       }
       if (address === 'masters/employees' && method === 'GET') {
         return { success: true, data: [{ User_Mgt_Id: 1, Emp_Id: 46 }] };
@@ -172,7 +189,7 @@ describe('TicketDetailsDialog Component', () => {
         return { success: true, data: { data: schedules } };
       }
       return { success: true, data: [] };
-    }) as typeof fetchLink);
+    }) as unknown as typeof fetchLink);
 
     const onCloseMock = vi.fn();
     const onConfirmSuccessMock = vi.fn();
@@ -218,12 +235,17 @@ describe('TicketDetailsDialog Component', () => {
       );
     expect(createScheduleCalls).toHaveLength(1);
     expect(createScheduleCalls[0][0].bodyData).toMatchObject({
-      Sch_No: `SCH-${new Date().getFullYear()}-TCK-0202`,
+      Sch_No: `SCH-${new Date().getFullYear()}-TCK-0202-E46`,
       Project_Id: 10,
       Task_Type_Id: 20,
+      Task_Id: 301,
       Ticket_Id: 202,
       Sch_Start_Date: today,
       Sch_End_Date: dueDate,
     });
+    expect(fetchLink).toHaveBeenCalledWith(expect.objectContaining({
+      address: 'masters/projectScheduleEmp/create',
+      bodyData: expect.objectContaining({ Sch_Id: 601, Task_Id: 301, Emp_Ids: [46] }),
+    }));
   });
 });

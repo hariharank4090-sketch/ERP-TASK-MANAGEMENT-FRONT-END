@@ -231,74 +231,6 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
         return;
       }
 
-      // 3. Create the Task first (or reuse if it already exists with this name)
-      const taskName = (ticket.subject || "Ticket Task").trim();
-      const taskPayload = {
-        Task_Name: taskName,
-        Task_Desc: ticket.description || "No Description",
-        Company_Id: ticket.To_CompanyId
-          ? Number(ticket.To_CompanyId)
-          : user?.Company_Id
-            ? Number(user.Company_Id)
-            : null,
-        Task_Type_Id: taskTypeId,
-        Project_Id: unassignedProjectId,
-      };
-
-      let taskId: number | null = null;
-      const taskRes = await fetchLink({
-        address: "masters/tasks",
-        method: "POST",
-        bodyData: taskPayload,
-      });
-
-      if (taskRes && taskRes.success) {
-        const createdTask = Array.isArray(taskRes.data) ? taskRes.data[0] : taskRes.data;
-        taskId =
-          createdTask?.data?.Task_Id !== undefined
-            ? Number(createdTask.data.Task_Id)
-            : createdTask?.Task_Id
-              ? Number(createdTask.Task_Id)
-              : null;
-      } else {
-        // If task already exists or backend returned existing Task_Id, retrieve it so we can proceed to schedule & assign
-        const resAny = taskRes as any;
-        const fallbackResTask = Array.isArray(resAny?.data) ? resAny?.data[0] : resAny?.data;
-        if (fallbackResTask?.Task_Id || fallbackResTask?.data?.Task_Id || resAny?.Task_Id) {
-          taskId = Number(fallbackResTask?.Task_Id || fallbackResTask?.data?.Task_Id || resAny?.Task_Id);
-        } else {
-          try {
-            const allTasksRes = await fetchLink({
-              address: `masters/tasks/project/${unassignedProjectId}`,
-              method: "GET",
-            });
-
-            const taskList = Array.isArray(allTasksRes?.data)
-              ? allTasksRes.data
-              : (allTasksRes?.data as any)?.data || [];
-            if (Array.isArray(taskList)) {
-              const existing = taskList.find(
-
-                (t: any) =>
-                  t.Task_Name &&
-                  t.Task_Name.trim().toLowerCase() === taskName.toLowerCase() &&
-                  Number(t.Task_Type_Id) === Number(taskTypeId)
-              );
-              if (existing?.Task_Id) {
-                taskId = Number(existing.Task_Id);
-              }
-            }
-          } catch (findErr) {
-            console.warn("Could not find existing task:", findErr);
-          }
-        }
-
-        if (!taskId) {
-          toast.error(taskRes?.message || "Failed to create task");
-          return;
-        }
-      }
-
       // 5. Calculate task dates in range (inclusive) in YYYY-MM-DD format
       const formatDateToYMD = (d: Date | string | null | undefined): string => {
         if (!d) return new Date().toISOString().split("T")[0];
@@ -311,26 +243,18 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
       };
 
       const startYMD = formatDateToYMD(new Date());
-      const estimatedEnd = formatDateToYMD(ticket.rawEstSchEndDate || ticket.rawEstSchStartDate);
+      const estimatedDate = ticket.rawEstSchEndDate || ticket.rawEstSchStartDate;
+      const estimatedEnd = typeof estimatedDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(estimatedDate)
+        ? estimatedDate
+        : estimatedDate ? formatDateToYMD(estimatedDate) : startYMD;
       const endYMD = estimatedEnd < startYMD ? startYMD : estimatedEnd;
-      const startDateObj = new Date(startYMD);
-      const endDateObj = new Date(endYMD);
-
       const dates: string[] = [];
-      if (endDateObj >= startDateObj) {
-        const curr = new Date(startDateObj);
-        while (curr <= endDateObj) {
-          const y = curr.getFullYear();
-          const m = String(curr.getMonth() + 1).padStart(2, "0");
-          const d = String(curr.getDate()).padStart(2, "0");
-          dates.push(`${y}-${m}-${d}`);
-          curr.setDate(curr.getDate() + 1);
-        }
-      } else {
-        dates.push(startYMD);
+      const date = new Date(startYMD);
+      for (let day = startYMD; day <= endYMD; day = date.toISOString().slice(0, 10)) {
+        dates.push(day);
+        date.setUTCDate(date.getUTCDate() + 1);
       }
 
-      // 6. Save the Ticket Task mapping
       const parsePositiveTicketId = (val: unknown): number | null => {
         if (val === undefined || val === null) return null;
         const raw = String(val).trim();
@@ -352,49 +276,11 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
         (ticket.id && ticket.id.includes("_") ? parsePositiveTicketId(ticket.id.split("_")[0]) : null) ??
         parsePositiveTicketId(ticket.ticketCode);
 
-      const ticketTaskPayload = {
-        project_id: unassignedProjectId,
-        Ticket_Id: resolvedTicketId,
-        Est_Sch_Start_Date: startYMD,
-        Est_Sch_End_Date: endYMD,
-        From_CompanyId: ticket.From_CompanyId ? Number(ticket.From_CompanyId) : null,
-        To_CompanyId: ticket.To_CompanyId ? Number(ticket.To_CompanyId) : null,
-        Employee_Involved_Id: resolvedEmpId,
-        ticket_acc_date: new Date().toISOString(),
-        Task_Id: taskId,
-      };
-
       if (!resolvedTicketId || resolvedTicketId < 1) {
         toast.error("Ticket ID was not available for assignment");
         return;
       }
-      const existingMapping = await fetchLink({
-        address: `masters/ticketTasks?Ticket_Id=${resolvedTicketId}&Employee_Involved_Id=${resolvedEmpId}&Task_Id=${taskId}`,
-        method: "GET",
-        bypassCache: true,
-      });
-      if (!existingMapping?.success) {
-        toast.error(existingMapping?.message || "Could not check the ticket task link");
-        return;
-      }
-      if (!Array.isArray(existingMapping.data) || existingMapping.data.length === 0) {
-        const mapping = await fetchLink({
-          address: "masters/ticketTasks",
-          method: "POST",
-          bodyData: ticketTaskPayload,
-        });
-        if (!mapping?.success) {
-          toast.error(mapping?.message || "Could not link the task to the ticket");
-          return;
-        }
-      }
-
-      // 7. Reuse existing Project Schedule for this ticket if one already exists, otherwise create a single schedule
       const currentYear = new Date().getFullYear();
-      const cleanTicketCode = (ticket.ticketCode || ticket.ticketId || ticket.id || String(Date.now()))
-        .replace(/[^a-zA-Z0-9-]/g, "")
-        .slice(0, 30);
-
       const extractRows = (res: any): any[] => {
         if (!res) return [];
         if (Array.isArray(res)) return res;
@@ -403,27 +289,17 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
         return [];
       };
 
-      const ticketScheduleNo = `SCH-${currentYear}-${cleanTicketCode}`;
+      const ticketScheduleNo = `SCH-${currentYear}-TCK-${String(resolvedTicketId).padStart(4, "0")}-E${resolvedEmpId}`;
       const requestedSchNoUpper = ticketScheduleNo.toUpperCase();
-      const requestedSchNoPrefix = `${requestedSchNoUpper.slice(0, 35)}-`;
-      const ticketSchIdHint = Number(ticket.T_Sch_Id);
-
       let existingEmpSchId: number | null = null;
-      let existingTicketSchId: number | null = null;
       const schTaskIdMap = new Map<number, number>();
-      const schTicketIdMap = new Map<number, number | null>();
       const schToEmpMap = new Map<number, Set<number>>();
-      const schEmpDateMap = new Map<string, Set<string>>();
+      const otherScheduleIds = new Set<number>();
 
       try {
-        const [allSchRes, taskSchRes, allSchEmpRes] = await Promise.allSettled([
+        const [allSchRes, allSchEmpRes] = await Promise.all([
           fetchLink({
             address: "masters/projectSchedule/?page=1&limit=1000",
-            method: "GET",
-            bypassCache: true,
-          }),
-          fetchLink({
-            address: `masters/projectSchedule?taskId=${taskId}`,
             method: "GET",
             bypassCache: true,
           }),
@@ -434,40 +310,26 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
           }),
         ]);
 
-        const combinedSchRows = [
-          ...(allSchRes.status === "fulfilled" ? extractRows(allSchRes.value) : []),
-          ...(taskSchRes.status === "fulfilled" ? extractRows(taskSchRes.value) : []),
-        ];
+        if (!allSchRes?.success || !allSchEmpRes?.success) {
+          toast.error("Could not check existing ticket schedules and assignments");
+          return;
+        }
         const uniqueSchById = new Map<number, any>();
-        for (const row of combinedSchRows) {
+        for (const row of extractRows(allSchRes)) {
           const sId = Number(row?.Sch_Id ?? row?.schId ?? row?.sch_id);
           if (sId > 0 && !uniqueSchById.has(sId)) {
             uniqueSchById.set(sId, row);
           }
         }
 
-        const schEmpRows =
-          allSchEmpRes.status === "fulfilled" ? extractRows(allSchEmpRes.value) : [];
-
-        for (const empRow of schEmpRows) {
+        for (const empRow of extractRows(allSchEmpRes)) {
           const sId = Number(empRow?.Sch_Id ?? empRow?.schId ?? empRow?.sch_id);
           const eId = Number(empRow?.Emp_Id ?? empRow?.empId ?? empRow?.emp_id);
           if (sId > 0 && eId > 0) {
             if (!schToEmpMap.has(sId)) schToEmpMap.set(sId, new Set());
             schToEmpMap.get(sId)!.add(eId);
-
-            const rawAssignDate = empRow?.Task_Assign_dt ?? empRow?.taskAssignDt ?? empRow?.Task_Work_Date;
-            if (rawAssignDate) {
-              const dateKey = `${sId}_${eId}`;
-              if (!schEmpDateMap.has(dateKey)) schEmpDateMap.set(dateKey, new Set());
-              schEmpDateMap.get(dateKey)!.add(formatDateToYMD(rawAssignDate));
-            }
           }
         }
-
-        const tckRegex = resolvedTicketId
-          ? new RegExp(`TCK-0*${resolvedTicketId}(?:\\D|$)`, "i")
-          : null;
 
         for (const [sId, s] of uniqueSchById.entries()) {
           const sNo = String(s?.Sch_No ?? s?.schNo ?? "").trim();
@@ -480,32 +342,97 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
           const sTicketId = Number(
             s?.Ticket_Id ?? s?.ticketId ?? s?.TicketId ?? s?.ticket_id ?? s?.Schedule_Ticket_Id
           );
-          schTicketIdMap.set(
-            sId,
-            Number.isSafeInteger(sTicketId) && sTicketId > 0 ? sTicketId : null
-          );
-          const matchesTicket =
-            (resolvedTicketId && sTicketId === resolvedTicketId) ||
-            (tckRegex && sNo && tckRegex.test(sNo)) ||
-            (ticketSchIdHint > 0 && sId === ticketSchIdHint) ||
-            sNoUpper === requestedSchNoUpper ||
-            sNoUpper.startsWith(requestedSchNoPrefix);
+          const matchesTicket = sTicketId > 0
+            ? sTicketId === resolvedTicketId
+            : parsePositiveTicketId(sNo) === resolvedTicketId;
+          const employeeIds = schToEmpMap.get(sId);
+          const isEmployeeSchedule = employeeIds?.size === 1 && employeeIds.has(resolvedEmpId);
+          const matchesRequestedNumber = sNoUpper === requestedSchNoUpper ||
+            sNoUpper === requestedSchNoUpper.slice(0, 35) + "-" + sId;
+          const isUnassignedEmployeeSchedule = !employeeIds?.size && matchesRequestedNumber;
 
-          if (matchesTicket && sId > 0) {
-            if (existingTicketSchId === null || sId < existingTicketSchId) {
-              existingTicketSchId = sId;
-            }
-            if (resolvedEmpId && schToEmpMap.get(sId)?.has(resolvedEmpId)) {
-              existingEmpSchId = sId;
-            }
+          if (matchesTicket && matchesRequestedNumber && sTaskId > 0 &&
+              (isEmployeeSchedule || isUnassignedEmployeeSchedule)) {
+            if (existingEmpSchId === null || sId < existingEmpSchId) existingEmpSchId = sId;
+          } else {
+            otherScheduleIds.add(sId);
           }
         }
       } catch {
-        // Proceed to create schedule if lookup fails
+        toast.error("Could not check existing ticket schedules and assignments");
+        return;
       }
 
-      let createdSchId = existingEmpSchId ?? existingTicketSchId;
-      const reusedExistingSchId = createdSchId !== null;
+      let createdSchId = existingEmpSchId;
+      let taskId = createdSchId ? schTaskIdMap.get(createdSchId) : undefined;
+      const otherTaskIds = new Set([...otherScheduleIds].map((id) => schTaskIdMap.get(id)));
+      if (!taskId) {
+        const taskName = ticket.subject?.trim() || "Ticket Task";
+        const taskPayload = {
+          Task_Name: taskName,
+          Task_Desc: ticket.description || "No Description",
+          Company_Id: Number(ticket.To_CompanyId || user?.Company_Id) || null,
+          Task_Type_Id: Number(taskTypeId),
+          Project_Id: Number(unassignedProjectId),
+          Created_By: toPositiveInt(user?.Global_User_ID || user?.id) ?? 1,
+        };
+        const getCreatedTaskId = (data: any) => {
+          const payload = data?.data ?? data;
+          const row = Array.isArray(payload) ? payload[0] : payload;
+          const task = row?.data ?? row;
+          return toPositiveInt(task?.Task_Id ?? task?.taskId ?? task?.insertId ??
+            task?.id ?? task?.Id ?? task?.ID ?? task);
+        };
+        const taskRes = await fetchLink({
+          address: "masters/tasks/",
+          method: "POST",
+          bodyData: taskPayload,
+        });
+        const createdTaskId = taskRes?.success ? getCreatedTaskId(taskRes.data) : null;
+        if (!createdTaskId || otherTaskIds.has(createdTaskId)) {
+          toast.error(taskRes?.success ? "The new task ID could not be verified" : taskRes?.message || "Failed to create task");
+          return;
+        }
+        taskId = createdTaskId;
+      }
+
+      const ticketTaskPayload = {
+        project_id: unassignedProjectId,
+        Ticket_Id: resolvedTicketId,
+        Est_Sch_Start_Date: startYMD,
+        Est_Sch_End_Date: endYMD,
+        From_CompanyId: ticket.From_CompanyId ? Number(ticket.From_CompanyId) : null,
+        To_CompanyId: ticket.To_CompanyId ? Number(ticket.To_CompanyId) : null,
+        Employee_Involved_Id: resolvedEmpId,
+        ticket_acc_date: new Date().toISOString(),
+        Task_Id: taskId,
+      };
+
+      const existingMapping = await fetchLink({
+        address: `masters/ticketTasks?Ticket_Id=${resolvedTicketId}&Employee_Involved_Id=${resolvedEmpId}&Task_Id=${taskId}`,
+        method: "GET",
+        bypassCache: true,
+      });
+      if (!existingMapping?.success) {
+        toast.error(existingMapping?.message || "Could not check the ticket task link");
+        return;
+      }
+      const hasExactMapping = extractRows(existingMapping).some((row) =>
+        Number(row.Ticket_Id) === resolvedTicketId &&
+        Number(row.Employee_Involved_Id) === resolvedEmpId &&
+        Number(row.Task_Id) === taskId
+      );
+      if (!hasExactMapping) {
+        const mapping = await fetchLink({
+          address: "masters/ticketTasks",
+          method: "POST",
+          bodyData: ticketTaskPayload,
+        });
+        if (!mapping?.success) {
+          toast.error(mapping?.message || "Could not link the task to the ticket");
+          return;
+        }
+      }
 
       if (!createdSchId) {
         const uniqueSchNo = ticketScheduleNo;
@@ -540,16 +467,20 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
           bodyData: schedulePayload,
         });
 
-        const schData = Array.isArray(scheduleRes?.data)
-          ? scheduleRes.data[0]
-          : (scheduleRes?.data as any)?.data || scheduleRes?.data;
-
-        createdSchId =
-          schData?.Sch_Id !== undefined
-            ? Number(schData.Sch_Id)
-            : schData?.schId !== undefined
-              ? Number(schData.schId)
-              : null;
+        const getMatchingScheduleId = (row: any, requireScheduleNumber: boolean) => {
+          const id = toPositiveInt(row?.Sch_Id ?? row?.schId ?? row?.sch_id);
+          const number = String(row?.Sch_No ?? row?.schNo ?? "").trim().toUpperCase();
+          const rowTicketId = toPositiveInt(row?.Ticket_Id ?? row?.ticketId ?? row?.Schedule_Ticket_Id);
+          const rowTaskId = toPositiveInt(row?.Task_Id ?? row?.taskId ?? row?.task_id);
+          if (!id || otherScheduleIds.has(id)) return null;
+          if ((rowTicketId && rowTicketId !== resolvedTicketId) || (rowTaskId && rowTaskId !== taskId)) return null;
+          if ((number || requireScheduleNumber) &&
+              number !== requestedSchNoUpper && number !== `${requestedSchNoUpper.slice(0, 35)}-${id}`) return null;
+          return id;
+        };
+        const scheduleData = (scheduleRes?.data as any)?.data ?? scheduleRes?.data;
+        const schData = Array.isArray(scheduleData) ? scheduleData[0] : scheduleData;
+        if (scheduleRes?.success) createdSchId = getMatchingScheduleId(schData, false);
 
         // The API can append the generated schedule ID to the requested number.
         if (!createdSchId) {
@@ -559,15 +490,11 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
               method: "GET",
               bypassCache: true,
             });
-            const list = extractRows(checkSchRes);
-            const matchedByNo = list.find((item: any) => {
-              const id = Number(item?.Sch_Id ?? item?.schId ?? item?.sch_id);
-              const number = String(item?.Sch_No ?? item?.schNo ?? "").trim().toUpperCase();
-              const requested = uniqueSchNo.toUpperCase();
-              return id > 0 && (number === requested || number === `${requested.slice(0, 35)}-${id}`);
-            });
-            if (matchedByNo) {
-              createdSchId = Number(matchedByNo.Sch_Id ?? matchedByNo.schId ?? matchedByNo.sch_id);
+            if (checkSchRes?.success) {
+              for (const row of extractRows(checkSchRes)) {
+                createdSchId = getMatchingScheduleId(row, true);
+                if (createdSchId) break;
+              }
             }
           } catch (e) {
             console.warn("Could not retrieve created schedule ID:", e);
@@ -581,84 +508,23 @@ const TicketDetailsDialog: React.FC<TicketDetailsDialogProps> = ({
         }
       }
 
-      const finalSchId = createdSchId;
-      const finalTaskId = schTaskIdMap.get(finalSchId) || Number(taskId);
-
-      // Ensure Ticket_Id is saved on tbl_Project_Schedule when reusing a schedule with missing/mismatched Ticket_Id
-      if (
-        reusedExistingSchId &&
-        finalSchId &&
-        resolvedTicketId &&
-        schTicketIdMap.get(finalSchId) !== Number(resolvedTicketId)
-      ) {
-        try {
-          await fetchLink({
-            address: `masters/projectSchedule/${finalSchId}`,
-            method: "PUT",
-            bodyData: {
-              schId: Number(finalSchId),
-              Ticket_Id: Number(resolvedTicketId),
-              Update_By: Number(user?.Global_User_ID || user?.id || 1),
-            },
-          });
-        } catch (ticketIdPatchErr) {
-          console.warn("Could not save Ticket_Id on existing schedule:", ticketIdPatchErr);
-        }
-      }
-
-      // 8. Assign task to employee in tbl_Task_Details (masters/projectScheduleEmp/create)
-      if (finalSchId && resolvedEmpId) {
-        const alreadyAssignedEmpIds = schToEmpMap.get(finalSchId) ?? new Set<number>();
-        if (!alreadyAssignedEmpIds.has(resolvedEmpId)) {
-          const mergedEmpIds = Array.from(
-            new Set([...alreadyAssignedEmpIds, Number(resolvedEmpId)])
-          );
-          const mergedDateSet = new Set<string>(dates);
-          const employeeDates: Record<string, string[]> = {};
-          let hasExistingEmpDates = false;
-
-          for (const existingEmp of alreadyAssignedEmpIds) {
-            const existingDates = Array.from(schEmpDateMap.get(`${finalSchId}_${existingEmp}`) ?? []);
-            if (existingDates.length > 0) {
-              hasExistingEmpDates = true;
-              employeeDates[String(existingEmp)] = existingDates;
-              existingDates.forEach((d) => mergedDateSet.add(d));
-            }
-          }
-          if (hasExistingEmpDates && dates.length > 0) {
-            employeeDates[String(resolvedEmpId)] = dates;
-          }
-
-          const mergedTaskDates = Array.from(mergedDateSet).sort();
-          const taskDetailsPayload: Record<string, unknown> = {
+      if (!schToEmpMap.get(createdSchId)?.has(resolvedEmpId)) {
+        const detailsRes = await fetchLink({
+          address: "masters/projectScheduleEmp/create",
+          method: "POST",
+          bodyData: {
             Project_Id: Number(unassignedProjectId),
-            Sch_Id: Number(finalSchId),
-            Task_Id: Number(finalTaskId),
-            Emp_Ids: mergedEmpIds,
+            Sch_Id: createdSchId,
+            Task_Id: taskId,
+            Emp_Ids: [resolvedEmpId],
             Invovled_Stat: 1,
-            ...(mergedTaskDates.length > 0 ? { taskDates: mergedTaskDates } : {}),
-            ...(hasExistingEmpDates ? { employeeDates } : {}),
-          };
-
-          const detailsRes = await fetchLink({
-            address: "masters/projectScheduleEmp/create",
-            method: "POST",
-            bodyData: taskDetailsPayload,
-          });
-
-          if (!detailsRes || !detailsRes.success) {
-            console.error("TicketDetailsDialog: Failed to assign task details:", detailsRes);
-            toast.error(detailsRes?.message || "Failed to assign task to employee");
-            return;
-          }
-        }
-      } else {
-        console.warn("TicketDetailsDialog: Missing schedule ID or employee ID for assignment", {
-          finalSchId,
-          resolvedEmpId,
+            ...(dates.length > 0 ? { taskDates: dates } : {}),
+          },
         });
-        toast.error("Schedule or employee ID was not available for assignment");
-        return;
+        if (!detailsRes?.success) {
+          toast.error(detailsRes?.message || "Failed to assign task to employee");
+          return;
+        }
       }
 
       // 9. Update the Ticket status in backend to "in progress"

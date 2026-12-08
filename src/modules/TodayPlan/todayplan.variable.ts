@@ -31,6 +31,8 @@ export type todayplanData = {
     Sch_Est_Start_Time?: string | null;
     Sch_Est_End_Time?: string | null;
     Ticket_Id?: string | number | null;
+    Ticket_Status?: string | null;
+    Ticket_Subject?: string | null;
     Task_Name: string | null;
     Task_Desc: string | null;
     Task_Type_Id: number | null;

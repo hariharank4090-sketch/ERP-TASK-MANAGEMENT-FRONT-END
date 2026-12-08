@@ -40,7 +40,8 @@ const cleanTaskType = (value: string | null | undefined): string => {
 export const getTaskSchedules = async (
   taskId: number,
   loadingOn?: () => void,
-  loadingOff?: () => void
+  loadingOff?: () => void,
+  bypassCache = false,
 ): Promise<TaskSchedule[]> => {
   try {
     if (loadingOn) loadingOn();
@@ -48,6 +49,7 @@ export const getTaskSchedules = async (
     const res = await fetchLink<BasicApiResponse>({
       address: `${taskAPI}${taskId}/schedules`,
       method: "GET",
+      bypassCache,
     });
 
     if (res && res.success) {
@@ -82,7 +84,8 @@ export const getTaskSchedules = async (
 // ─── Get all tasks ────────────────────────────────────────────────────────────
 export const getTask = async (
   loadingOn?: () => void,
-  loadingOff?: () => void
+  loadingOff?: () => void,
+  bypassCache = false,
 ): Promise<taskData[]> => {
   try {
     if (loadingOn) loadingOn();
@@ -90,6 +93,7 @@ export const getTask = async (
     const res = await fetchLink<BasicApiResponse>({
       address: taskAPI,
       method: "GET",
+      bypassCache,
     });
 
     if (res && res.success) {

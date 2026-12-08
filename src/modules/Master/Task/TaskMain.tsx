@@ -207,13 +207,13 @@ const extractTime = (val: unknown, defaultTime = "09:00"): string => {
  */
 const getLatestTaskDate = (taskDates: any[]): any | null => {
   if (!taskDates || taskDates.length === 0) return null;
-  return [...taskDates].sort((a, b) => {
+  return taskDates.filter((date) => date.taskStartTime || date.taskEndTime).sort((a, b) => {
     const toMs = (v: string) => {
       const ymd = toYMD(v);
       return ymd ? new Date(ymd + "T00:00:00").getTime() : 0;
     };
     return toMs(b.taskWorkDate) - toMs(a.taskWorkDate);
-  })[0];
+  })[0] ?? null;
 };
 
 const formatDurationString = (hours: number): string => {
@@ -382,8 +382,8 @@ const ScheduleCard: React.FC<{
           {latestTaskDate ? (
             <Tooltip title={`Latest correction: ${latestTaskDate.taskWorkDate}`}>
               <Typography variant="body2" sx={{ color: "#1976d2", fontWeight: "bold" }}>
-                {formatTimeTo12Hour(latestTaskDate.taskStartTime || "")} –{" "}
-                {formatTimeTo12Hour(latestTaskDate.taskEndTime || "")}
+                {formatTimeTo12Hour(latestTaskDate.taskStartTime || sch.schEstStartTime)} –{" "}
+                {formatTimeTo12Hour(latestTaskDate.taskEndTime || sch.schEstEndTime)}
               </Typography>
             </Tooltip>
           ) : (
@@ -472,6 +472,7 @@ const ExpandedSchedulesComponent: React.FC<{
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<ScheduleFilterTab>("ALL");
   const mountedRef = useRef(true);
+  const scheduleRequest = useRef(0);
 
   const [extensionsDialogOpen, setExtensionsDialogOpen] = useState(false);
   const [extensionsData, setExtensionsData] = useState<ProjectScheduleExtension[]>([]);
@@ -515,6 +516,8 @@ const ExpandedSchedulesComponent: React.FC<{
   }, [taskTypeMap]);
 
   const fetchSchedules = useCallback(async () => {
+    const request = ++scheduleRequest.current;
+    const isCurrent = () => mountedRef.current && request === scheduleRequest.current;
     if (!taskId) return;
 
     // Fast path: immediately display already-loaded schedules for this task so expanding is instant
@@ -525,94 +528,47 @@ const ExpandedSchedulesComponent: React.FC<{
 
     const mapScheduleRows = (rawList: any[], masterSchedules: any[]) => {
       const pSchById = new Map<number, any>();
-      const empCounts: Record<number, number> = {};
-      for (let i = 0; i < masterSchedules.length; i++) {
-        const ps = masterSchedules[i];
-        const sId = Number(ps.schId || ps.Sch_Id);
-        if (sId) {
-          pSchById.set(sId, ps);
-          empCounts[sId] = ps.empCount || 0;
-        }
+      for (const schedule of masterSchedules) {
+        const id = Number(schedule.schId ?? schedule.Sch_Id ?? schedule.sch_id);
+        const ownerTaskId = Number(schedule.taskId ?? schedule.Task_Id ?? schedule.task_id);
+        if (id > 0 && ownerTaskId === Number(taskId)) pSchById.set(id, schedule);
       }
 
       return (rawList || []).map((s: any) => {
-        const pid =
-          s?.Project_Id != null ? Number(s.Project_Id) :
-            s?.project_id != null ? Number(s.project_id) : null;
-
-        const planId = Number(s?.Sch_Plan_Id || s?.sch_Plan_Id || s?.schPlanId) || 0;
-        const taskDates = Array.isArray(s?.taskDates) ? s.taskDates : [];
-        const taskTypeId = Number(s?.Task_Type_Id || s?.TaskTypeId || s?.taskTypeId) || 0;
-
-        const rawSchNo = s?.Sch_No ?? s?.sch_No ?? s?.schNo ?? s?.SCH_NO ?? "";
-        const schNo =
-          typeof rawSchNo === "string" && rawSchNo.trim() !== ""
-            ? rawSchNo.trim()
-            : `SCH-${s?.Sch_Id ?? s?.sch_Id ?? "?"}`;
-
-        const rawPlanType: string =
-          s?.Plan_Type ?? s?.planType ?? s?.plan_type ?? s?.PlanType ?? "";
-
-        const planType =
-          typeof rawPlanType === "string" &&
-          rawPlanType.trim() !== "" &&
-          isNaN(Number(rawPlanType))
-            ? rawPlanType.trim()
-            : getPlanTypeFromId(planId);
-
-        const schId = Number(s?.Sch_Id || s?.schId) || 0;
-
+        const schId = Number(s?.Sch_Id ?? s?.schId ?? s?.sch_Id ?? s?.sch_id) || 0;
         const pSch = pSchById.get(schId);
+        const rawProjectId = s?.Project_Id ?? s?.projectId ?? s?.project_id ?? pSch?.Project_Id;
+        const pid = rawProjectId == null ? null : Number(rawProjectId);
+        const planId = Number(s?.Sch_Plan_Id ?? s?.sch_Plan_Id ?? s?.schPlanId ?? pSch?.schPlanId) || 0;
+        const dates = s?.taskDates ?? s?.Task_Dates ?? s?.task_dates;
+        const taskDates = Array.isArray(dates) ? dates : [];
+        const taskTypeId = Number(s?.Task_Type_Id ?? s?.TaskTypeId ?? s?.taskTypeId ?? pSch?.taskTypeId) || 0;
+        const rawSchNo = s?.Sch_No ?? s?.sch_No ?? s?.schNo ?? s?.SCH_NO ?? pSch?.schNo;
+        const schNo = String(rawSchNo || "").trim() || (schId ? "SCH-" + schId : "");
+        const rawPlanType = s?.Plan_Type ?? s?.planType ?? s?.plan_type ?? s?.PlanType ?? pSch?.planType;
+        const planType = typeof rawPlanType === "string" && rawPlanType.trim() && isNaN(Number(rawPlanType))
+          ? rawPlanType.trim()
+          : getPlanTypeFromId(planId);
+        const rawSchType = s?.Sch_Type ?? s?.schType ?? s?.Sch_Type_Id ?? s?.schTypeId ??
+          s?.SCH_TYPE ?? s?.sch_type ?? pSch?.schType ?? pSch?.Sch_Type;
+        const schType = rawSchType != null && rawSchType !== "" && !isNaN(Number(rawSchType))
+          ? Number(rawSchType)
+          : undefined;
 
-        const rawSchType =
-          pSch?.schType   ?? pSch?.Sch_Type ??
-          s?.Sch_Type     ?? s?.schType     ??
-          s?.Sch_Type_Id  ?? s?.schTypeId   ??
-          s?.SCH_TYPE     ?? s?.sch_type    ?? null;
-        const schType =
-          rawSchType != null && rawSchType !== "" && !isNaN(Number(rawSchType))
-            ? Number(rawSchType)
-            : undefined;
+        const finalTaskDates = (taskDates.length ? taskDates : pSch?.taskDates ?? []).map((td: any) => ({
+          aId: td?.aId ?? td?.A_Id ?? td?.a_id,
+          schId: td?.schId ?? td?.Sch_Id ?? td?.sch_id ?? schId,
+          taskWorkDate: toYMD(typeof td === "string" ? td : td?.taskWorkDate || td?.Task_Work_Date || td?.task_work_date),
+          taskStartTime: td?.taskStartTime ?? td?.Task_Start_Time ?? td?.task_start_time ?? "",
+          taskEndTime: td?.taskEndTime ?? td?.Task_End_Time ?? td?.task_end_time ?? "",
+          remarks: td?.remarks ?? td?.Remarks ?? "",
+          assignedBy: td?.assignedBy ?? td?.Assigned_By ?? "",
+          taskStatus: td?.taskStatus ?? td?.Task_Status ?? "",
+          taskDateId: td?.taskDateId ?? td?.Task_Date_Id ?? 0,
+        }));
 
-        const normalisedTaskDates = (taskDates || []).map((td: any) => {
-          let workDate = td.taskWorkDate || td.Task_Work_Date || td.task_work_date || '';
-          if (workDate && workDate.includes('T')) {
-            workDate = workDate.split('T')[0];
-          }
-          return {
-            aId: td.aId ?? td.A_Id ?? td.a_id,
-            schId: td.schId ?? td.Sch_Id ?? td.sch_id,
-            taskWorkDate: workDate,
-            taskStartTime: td.taskStartTime ?? td.Task_Start_Time ?? td.task_start_time ?? "",
-            taskEndTime: td.taskEndTime ?? td.Task_End_Time ?? td.task_end_time ?? "",
-            remarks: td.remarks ?? td.Remarks ?? "",
-            assignedBy: td.assignedBy ?? td.Assigned_By ?? "",
-            taskStatus: td.taskStatus ?? td.Task_Status ?? "",
-            taskDateId: td.taskDateId ?? td.Task_Date_Id ?? 0,
-          };
-        });
-
-        // CRITICAL: If taskDates from task-filtered API is empty, use data from the full projectSchedule (pSch)
-        const finalTaskDates = normalisedTaskDates.length > 0
-          ? normalisedTaskDates
-          : (pSch?.taskDates || []).map((td: any) => {
-              let workDate = td.taskWorkDate || td.Task_Work_Date || td.task_work_date || '';
-              if (workDate && workDate.includes('T')) workDate = workDate.split('T')[0];
-              return {
-                aId: td.aId ?? td.A_Id ?? td.a_id,
-                schId: td.schId ?? td.Sch_Id ?? td.sch_id,
-                taskWorkDate: workDate,
-                taskStartTime: td.taskStartTime ?? td.Task_Start_Time ?? td.task_start_time ?? "",
-                taskEndTime: td.taskEndTime ?? td.Task_End_Time ?? td.task_end_time ?? "",
-                remarks: td.remarks ?? td.Remarks ?? "",
-                assignedBy: td.assignedBy ?? td.Assigned_By ?? "",
-                taskStatus: td.taskStatus ?? td.Task_Status ?? "",
-                taskDateId: td.taskDateId ?? td.Task_Date_Id ?? 0,
-              };
-            });
-
-        const startStr = s?.Sch_Start_Date || s?.schStartDate || new Date().toISOString();
-        const endStr = s?.Sch_End_Date || s?.schEndDate || new Date().toISOString();
+        const startStr = s?.Sch_Start_Date || s?.schStartDate || pSch?.schStartDate || "";
+        const endStr = s?.Sch_End_Date || s?.schEndDate || pSch?.schEndDate || "";
         let calculatedDays = 0;
         try {
           const d1 = new Date(startStr);
@@ -652,21 +608,21 @@ const ExpandedSchedulesComponent: React.FC<{
         return {
           schId,
           schNo,
-          schDate:           s?.Sch_Date      || s?.schDate      || new Date().toISOString(),
+          schDate:           s?.Sch_Date || s?.schDate || pSch?.schDate || "",
           taskId:            Number(s?.Task_Id || s?.taskId)     || taskId,
-          taskName:          s?.Task_Name      || s?.taskName     || taskName || `Task ${taskId}`,
+          taskName:          s?.Task_Name || s?.taskName || pSch?.taskName || taskName || `Task ${taskId}`,
           taskTypeId,
-          taskType:          getTaskTypeName(taskTypeId),
+          taskType:          s?.Task_Type || s?.taskType || pSch?.taskType || getTaskTypeName(taskTypeId),
           schPlanId:         planId,
           schStartDate:      startStr,
           schEndDate:        endStr,
-          taskSchTimerBased: s?.Task_Sch_Timer_Based || s?.taskSchTimerBased ? 1 : 0,
-          schEstStartTime:   extractTime(s?.Sch_Est_Start_Time ?? s?.schEstStartTime, "09:00"),
-          schEstEndTime:     extractTime(s?.Sch_Est_End_Time   ?? s?.schEstEndTime,   "18:00"),
-          taskSchDuration:   Number(s?.Task_Sch_Duaration ?? s?.taskSchDuration) || 0,
-          schStatus:         Number(s?.Sch_Status ?? s?.schStatus) || 1,
+          taskSchTimerBased: Number(s?.Task_Sch_Timer_Based ?? s?.taskSchTimerBased ?? pSch?.taskSchTimerBased) ? 1 : 0,
+          schEstStartTime:   extractTime(s?.Sch_Est_Start_Time ?? s?.schEstStartTime ?? pSch?.schEstStartTime, ""),
+          schEstEndTime:     extractTime(s?.Sch_Est_End_Time ?? s?.schEstEndTime ?? pSch?.schEstEndTime, ""),
+          taskSchDuration:   Number(s?.Task_Sch_Duaration ?? s?.taskSchDuration ?? pSch?.taskSchDuration) || 0,
+          schStatus:         Number(s?.Sch_Status ?? s?.schStatus ?? s?.Schedule_Sch_Status ?? pSch?.schStatus ?? 1),
           Project_Id:        pid,
-          projectName:       resolveProjectName(pid, s?.Project_Name ?? s?.projectName ?? s?.project_name ?? null),
+          projectName:       resolveProjectName(pid, s?.Project_Name ?? s?.projectName ?? s?.project_name ?? pSch?.projectName ?? null),
           planType,
           taskDatesCount:    calculatedDays,
           taskDates:         finalTaskDates,
@@ -677,7 +633,7 @@ const ExpandedSchedulesComponent: React.FC<{
           updateBy:          s?.Update_By != null  ? Number(s.Update_By)  : s?.updateBy != null  ? Number(s.updateBy)  : null,
           updateDate:        s?.Update_Date        ?? s?.updateDate        ?? null,
           schType,
-          empCount:          empCounts[schId] || 0,
+          empCount:          Number(s?.empCount ?? s?.Emp_Count ?? pSch?.empCount) || 0,
           schFirstStartDate: s?.Sch_First_Start_Date ?? s?.schFirstStartDate ?? pSch?.Sch_First_Start_Date ?? pSch?.schFirstStartDate ?? null,
           schFirstEndDate:   s?.Sch_First_End_Date   ?? s?.schFirstEndDate   ?? pSch?.Sch_First_End_Date   ?? pSch?.schFirstEndDate   ?? null,
           hasExtension:      s?.hasExtension ?? s?.Has_Extension ?? pSch?.hasExtension ?? pSch?.Has_Extension ?? 0,
@@ -692,25 +648,30 @@ const ExpandedSchedulesComponent: React.FC<{
     }
 
     try {
-      const raw = await getTaskSchedules(taskId);
-      if (!mountedRef.current) return;
+      const raw = await getTaskSchedules(taskId, undefined, undefined, true);
+      if (!isCurrent()) return;
 
       let masterSchedules: any[] = preloadedList;
       if (masterSchedules.length === 0) {
         try {
-          const psRes = await getprojectschedule(1, 1000, "Sch_Id", "DESC");
+          const psRes = await getprojectschedule(1, 1000, "Sch_Id", "DESC", undefined, undefined, undefined, undefined, true);
           masterSchedules = psRes?.data || [];
         } catch (e) {
           console.error("Failed to fetch project schedules for schType", e);
         }
       }
 
-      setSchedules(mapScheduleRows(raw || [], masterSchedules));
+      if (!isCurrent()) return;
+      const taskSchedules = (raw || []).filter((row) => {
+        const rowTaskId = Number(row.Task_Id ?? (row as { taskId?: number }).taskId);
+        return !rowTaskId || rowTaskId === Number(taskId);
+      });
+      setSchedules(mapScheduleRows(taskSchedules, masterSchedules));
     } catch (err) {
       console.error(`fetchSchedules error (taskId=${taskId}):`, err);
-      if (mountedRef.current) toast.error("Failed to load schedules");
+      if (isCurrent()) toast.error("Failed to load schedules");
     } finally {
-      if (mountedRef.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [taskId, taskName, getPlanTypeFromId, resolveProjectName, getTaskTypeName, projectSchedules]);
 
@@ -963,8 +924,8 @@ const ExpandedSchedulesComponent: React.FC<{
                     return (
                       <Tooltip title={`Latest correction: ${latestTaskDate.taskWorkDate}`}>
                         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", color: "#1976d2", fontWeight: "bold", fontSize: "0.75rem", lineHeight: 1.2 }}>
-                          <span>{formatTimeTo12Hour(latestTaskDate.taskStartTime || "")}</span>
-                          <span>{formatTimeTo12Hour(latestTaskDate.taskEndTime || "")}</span>
+                          <span>{formatTimeTo12Hour(latestTaskDate.taskStartTime || r.schEstStartTime)}</span>
+                          <span>{formatTimeTo12Hour(latestTaskDate.taskEndTime || r.schEstEndTime)}</span>
                         </div>
                       </Tooltip>
                     );
@@ -1160,7 +1121,7 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
   const [loadingDropdowns, setLoadingDropdowns] = useState(false);
 
   const isMounted = useRef(true);
-  const dataFetched = useRef(false);
+  const dataRequest = useRef(0);
 
   useEffect(() => {
     isMounted.current = true;
@@ -1184,25 +1145,37 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
     setExpandedRefreshKeys(prev => ({ ...prev, [taskId]: (prev[taskId] || 0) + 1 }));
   }, []);
 
-  const fetchAllData = useCallback(async (force = false) => {
-    if (!force && dataFetched.current && tasks.length > 0) return;
+  const fetchAllData = useCallback(async () => {
+    const request = ++dataRequest.current;
+    const isCurrent = () => isMounted.current && request === dataRequest.current;
+    const loadSchedulePage = (page: number) =>
+      getprojectschedule(page, 1000, "Sch_Id", "DESC", undefined, undefined, undefined, undefined, true);
+    const loadSchedules = async () => {
+      const firstPage = await loadSchedulePage(1);
+      const schedules = [...(firstPage?.data || [])];
+      for (let page = 2; page <= firstPage?.totalPages && isCurrent(); page++) {
+        const nextPage = await loadSchedulePage(page);
+        schedules.push(...nextPage.data);
+      }
+      return schedules;
+    };
     try {
       if (isMounted.current) { setLoading(true); setError(null); }
 
-      const [tasksData, groupsData, schedulesResult, projectsData, masterProjectsData] = await Promise.all([
-        getTask().catch(() => []),
+      const [tasksData, groupsData, schedules, projectsData, masterProjectsData] = await Promise.all([
+        getTask(undefined, undefined, true).catch(() => []),
         getAllTaskGroups().catch(() => []),
-        getprojectschedule(1, 1000, "Sch_Id", "DESC", undefined, undefined, undefined, undefined, force).catch(() => ({ data: [] })),
+        loadSchedules(),
         getTaskProjects().catch(() => []),
         getProjectMaster().catch(() => []),
       ]);
 
-      if (!isMounted.current) return;
+      if (!isCurrent()) return;
 
       setTaskGroups(groupsData);
       setTaskProjects(projectsData);
       setProjectsList(masterProjectsData || []);
-      setAllProjectSchedules(schedulesResult?.data || []);
+      setAllProjectSchedules(schedules);
 
       const taskGroupMap = new Map(
         (groupsData || []).map((g: taskgroupDropdown) => [g.Task_Type_Id, g.Task_Type])
@@ -1211,8 +1184,8 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
         (projectsData || []).map((p: TaskProjectDropdown) => [p?.Project_Id, p?.Project_Name])
       );
       const schedCountMap = new Map<number, number>();
-      (schedulesResult?.data || []).forEach((s: any) => {
-        const tid = s?.Task_Id || s?.taskId;
+      schedules.forEach((s: any) => {
+        const tid = Number(s?.Task_Id || s?.taskId);
         if (tid) schedCountMap.set(tid, (schedCountMap.get(tid) || 0) + 1);
       });
 
@@ -1223,7 +1196,7 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
           ...task,
           Task_Type: taskTypeName,
           Project_Name: task?.Project_Id ? projectMap.get(task.Project_Id) || "Unknown" : null,
-          schedulesCount: schedCountMap.get(task?.Task_Id) || 0,
+          schedulesCount: schedCountMap.get(Number(task?.Task_Id)) || 0,
           projectName: task?.Project_Id ? projectMap.get(task.Project_Id) || "Unknown" : "No Project",
           taskTypeName,
           Paramet_Ids: Array.isArray(task.Paramet_Ids) ? task.Paramet_Ids.map(Number)
@@ -1237,15 +1210,13 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
 
       setTasks(taskList);
       setInitialDataLoaded(true);
-      dataFetched.current = true;
     } catch (err) {
       console.error("fetchAllData error:", err);
-      if (isMounted.current) { setError("Failed to load tasks"); toast.error("Failed to load tasks"); }
+      if (isCurrent()) { setError("Failed to load tasks"); toast.error("Failed to load tasks"); }
     } finally {
-      if (isMounted.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadingOn, loadingOff]);
+  }, []);
 
   const fetchDropdownData = useCallback(async () => {
     if (isMounted.current) setLoadingDropdowns(true);
@@ -1277,10 +1248,15 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
   }, []);
 
   useEffect(() => {
-    Promise.all([fetchAllData(), fetchDropdownData()]);
-    return () => { dataFetched.current = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void fetchAllData();
+    void fetchDropdownData();
+    const refresh = () => { void fetchAllData(); };
+    window.addEventListener("work-created", refresh);
+    return () => {
+      ++dataRequest.current;
+      window.removeEventListener("work-created", refresh);
+    };
+  }, [fetchAllData, fetchDropdownData]);
 
 
 
@@ -1500,7 +1476,7 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
       } else if (taskDialogType === "create") {
         success = await createTask(taskObj, loadingOn, loadingOff);
       }
-      if (success && isMounted.current) { closeAllDialogs(); dataFetched.current = false; await fetchAllData(true); }
+      if (success && isMounted.current) { closeAllDialogs(); await fetchAllData(); }
     } catch (err) {
       console.error("saveTask error:", err);
       if (isMounted.current) toast.error("Failed to save task");
@@ -1511,7 +1487,7 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
     if (!selectedTask) return;
     try {
       const success = await deleteTask(selectedTask.Task_Id, loadingOn, loadingOff);
-      if (success && isMounted.current) { closeAllDialogs(); dataFetched.current = false; await fetchAllData(true); }
+      if (success && isMounted.current) { closeAllDialogs(); await fetchAllData(); }
     } catch (err) {
       console.error("deleteTaskConfirm error:", err);
       if (isMounted.current) toast.error("Failed to delete task");
@@ -1782,7 +1758,7 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
     if (success && isMounted.current) {
       toast.success(`Schedule ${scheduleDialogType === "edit" ? "updated" : "created"} successfully`);
       const affectedTaskId = selectedTaskForSch;
-      closeAllDialogs(); dataFetched.current = false; await fetchAllData(true);
+      closeAllDialogs(); await fetchAllData();
       if (affectedTaskId) refreshExpanded(affectedTaskId);
     }
   }, [scheduleObj, selectedScheduleId, scheduleDialogType, selectedTaskForSch, closeAllDialogs, fetchAllData, refreshExpanded]);
@@ -1793,21 +1769,14 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
     if (success && isMounted.current) {
       toast.success("Schedule deleted successfully");
       const affectedTaskId = selectedTaskForSch;
-      closeAllDialogs(); dataFetched.current = false; await fetchAllData(true);
+      closeAllDialogs(); await fetchAllData();
       if (affectedTaskId) refreshExpanded(affectedTaskId);
     }
   }, [selectedScheduleId, selectedTaskForSch, closeAllDialogs, fetchAllData, refreshExpanded]);
 
   const handleProjectChange = useCallback(async (projectId: number) => fetchTasksForProject(projectId), [fetchTasksForProject]);
 
-  const handleAssignTaskSuccess = useCallback(async () => {
-    const schedules = await getprojectschedule(
-      1, 1000, "Sch_Id", "DESC", undefined, undefined, undefined, undefined, true,
-    );
-    if (isMounted.current && schedules.data.length > 0) {
-      setAllProjectSchedules(schedules.data);
-    }
-  }, []);
+  const handleAssignTaskSuccess = fetchAllData;
 
   const formatDate = useCallback((d: string) => {
     if (!d) return "-";
@@ -1960,9 +1929,8 @@ const ProjectSchedulesMainPage: React.FC<PageProps> = ({ loadingOn, loadingOff }
                   setAppliedTaskTypeId("ALL");
                   setAppliedTaskId("ALL");
 
-                  dataFetched.current = false;
                   setResetKey(prev => prev + 1);
-                  fetchAllData(true);
+                  fetchAllData();
                   fetchDropdownData();
                   toast.info("Page filters reset and refreshed");
                 }}

@@ -10,6 +10,7 @@ export type projectscheduleData = {
   schDate: string;
   taskId: number;
   taskName: string;
+  Ticket_Id?: number | null;
   taskTypeId: number;
   taskType: string;
   schPlanId: number;

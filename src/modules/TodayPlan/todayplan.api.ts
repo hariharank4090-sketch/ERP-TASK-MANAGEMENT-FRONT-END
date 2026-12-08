@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { matchesAssignmentSchedule } from "./scheduleTickets";
 import { toast } from "react-toastify";
 import { fetchLink, clearFetchCache } from "../../Components/customFetch";
 import type {
@@ -387,12 +388,12 @@ const getExecutedCompletionIndex = (executedWorks: any[]) => {
             if (!dt) continue;
 
             const wSchId = String(w?.Sch_Id ?? w?.schId ?? "").trim();
+            const wTaskId = String(w?.Task_Id ?? w?.taskId ?? "").trim();
             if (wSchId) {
-                const schKey = `${empId}::${wSchId}`;
+                const schKey = `${empId}::${wSchId}::${wTaskId}`;
                 const prev = byEmpSch.get(schKey);
                 if (!prev || dt < prev) byEmpSch.set(schKey, dt);
             }
-            const wTaskId = String(w?.Task_Id ?? w?.taskId ?? "").trim();
             if (wTaskId) {
                 const taskKey = `${empId}::${wTaskId}`;
                 const prev = byEmpTask.get(taskKey);
@@ -445,7 +446,7 @@ export const isScheduleCompletedForNextDate = (
         if (planEmpId > 0 && (schId || planTaskId)) {
             const idx = getExecutedCompletionIndex(executedWorks);
             const empCompletionDate = schId
-                ? idx.byEmpSch.get(`${planEmpId}::${schId}`)
+                ? idx.byEmpSch.get(`${planEmpId}::${schId}::${planTaskId}`)
                 : (planTaskId ? idx.byEmpTask.get(`${planEmpId}::${planTaskId}`) : undefined);
 
             if (empCompletionDate) {
@@ -461,10 +462,11 @@ export const isScheduleCompletedForNextDate = (
     }
 
     // 1. Find matching master schedule from masters/projectSchedule/ (O(1) WeakMap lookup)
-    const masterSch =
+    const schedule =
         schId && Array.isArray(projectSchedules) && projectSchedules.length > 0
             ? getScheduleIndex(projectSchedules).get(schId) ?? null
             : null;
+    const masterSch = matchesAssignmentSchedule(plan, schedule) ? schedule : null;
 
     // Check if the SCHEDULE itself is completed (Status 3 = Completed)
     const isMasterCompleted = masterSch
@@ -477,7 +479,7 @@ export const isScheduleCompletedForNextDate = (
         plan.Ticket_Status ??
         plan.ticket_status ??
         plan.ticketStatus ??
-        (plan.Ticket_Id || plan.ticketId || plan.Schedule_Ticket_Id ? plan.Status : "") ??
+        (plan.Ticket_Id || plan.ticketId || plan.Schedule_Ticket_Id ? plan.Status : undefined) ??
         masterSch?.Ticket_Status ??
         masterSch?.ticket_status ??
         masterSch?.ticketStatus ??
@@ -774,7 +776,9 @@ export const getEnrichedTodayPlan = async (
                     Schedule_Sch_Est_End_Time: item.Schedule_Sch_Est_End_Time || item.Sch_Est_End_Time || null,
                     Sch_Est_Start_Time: item.Sch_Est_Start_Time || item.Schedule_Sch_Est_Start_Time || null,
                     Sch_Est_End_Time: item.Sch_Est_End_Time || item.Schedule_Sch_Est_End_Time || null,
-                    Ticket_Id: item.Ticket_Id || item.Schedule_Ticket_Id || null,
+                    Ticket_Id: item.Ticket_Id || item.Schedule_Ticket_Id || item.ticketId || null,
+                    Ticket_Status: item.Ticket_Status || item.ticketStatus || item.ticket_status || null,
+                    Ticket_Subject: item.Ticket_Subject || item.ticketSubject || null,
                     Task_Name: item.Task_Name || null,
                     Task_Desc: item.Task_Desc || null,
                     Task_Type_Id: item.Task_Type_Id ?? null,

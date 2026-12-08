@@ -440,18 +440,22 @@ const TodayTaskDialog: React.FC<Props> = ({
             ? response.data
             : (response.data.items || response.data.data || []);
 
-          // Match by Sch_Id or Task_Id and Emp_Id
           const match = items.find((work: any) => {
-            const sameSch = work.Sch_Id && String(work.Sch_Id) === String(sourceData.Sch_Id);
+            const scheduleId = Number(sourceData.Sch_Id);
+            const sameSch = Number(work.Sch_Id) === scheduleId;
             const sameTask = String(work.Task_Id) === String(sourceData.Task_Id);
-            const sameEmp = String(work.Emp_Id) === String(loggedEmpId || sourceData.Emp_Id);
+            const sameEmp = String(work.Emp_Id) === String(sourceData.Emp_Id || loggedEmpId);
+            const workId = sourceData.Work_Id || sourceData.AN_No;
+            const sameWork = !isEditMode || !workId ||
+              String(work.Work_Id || work.AN_No || work.Id) === String(workId);
             
             // If in edit mode, we can match any work status.
             // If not in edit mode (e.g. from CreditListPage), we ONLY match running timers.
             const isTimerRunning = !!work.Start_Time && !work.End_Time && 
               (work.Work_Status === null || work.Work_Status === undefined || String(work.Work_Status) === "null" || String(work.Work_Status) === "2" || work.Work_Status === "In Progress" || String(work.Work_Status) === "");
 
-            return (sameSch || sameTask) && sameEmp && (isEditMode || isTimerRunning);
+            return (scheduleId > 0 ? sameSch && (!work.Task_Id || sameTask) : sameTask) &&
+              sameEmp && sameWork && (isEditMode || isTimerRunning);
           });
 
           if (match) {
@@ -1098,7 +1102,7 @@ const TodayTaskDialog: React.FC<Props> = ({
                 </Typography>
                 <TextField
                   fullWidth
-                  value={formData.Task_Name}
+                  value={ticketInfo?.Subject || formData.Task_Name}
                   disabled
                   size="small"
                   variant="outlined"
