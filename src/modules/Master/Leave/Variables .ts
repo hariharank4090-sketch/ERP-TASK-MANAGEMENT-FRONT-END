@@ -99,6 +99,19 @@ export type DepartmentDropdown = {
   label: string;
 };
 
+export function getEmployeeDepartmentOption(
+  department: string | undefined,
+  departments: DepartmentDropdown[]
+): DepartmentDropdown | null {
+  const value = department?.trim();
+  if (!value) return null;
+  const key = value.toLowerCase();
+  return departments.find((d) =>
+    String(d.value).trim().toLowerCase() === key ||
+    String(d.label).trim().toLowerCase() === key
+  ) ?? { value, label: value };
+}
+
 export type UserDropdown = {
   value: number;
   label: string;

@@ -28,6 +28,7 @@ import {
   fmtMin,
   minutesBetween,
   getRecordKind,
+  getEmployeeDepartmentOption,
 } from "./Variables ";
 
 export interface LeaveDialogProps {
@@ -408,20 +409,10 @@ export const LeaveDialog: React.FC<LeaveDialogProps> = ({
     return opts;
   })();
 
-  const deptOptions = (() => {
-    const opts = departments.map((o) => ({ value: o.value, label: o.label }));
-    if (
-      selectedDepartment?.value != null &&
-      selectedDepartment.value !== "" &&
-      !opts.some((o) => String(o.value) === String(selectedDepartment.value))
-    ) {
-      opts.unshift({
-        value: selectedDepartment.value,
-        label: selectedDepartment.label,
-      });
-    }
-    return opts;
-  })();
+  const selectedEmployee = employees.find((employee) =>
+    String(employee.value) === String(employeeApply?.EmpId)
+  );
+  const employeeDepartment = getEmployeeDepartmentOption(selectedEmployee?.dept, departments);
 
   const inChargeOptions = (() => {
     const opts = users.map((o) => ({ value: o.value, label: o.label }));
@@ -553,16 +544,9 @@ export const LeaveDialog: React.FC<LeaveDialogProps> = ({
                 const selectedVal = e.target.value;
                 const opt = employees.find((o) => String(o.value) === String(selectedVal));
                 if (opt) {
-                  const matchedDept = opt.dept
-                    ? departments.find(
-                        (d) =>
-                          String(d.label).toLowerCase() === opt.dept!.toLowerCase() ||
-                          String(d.value).toLowerCase() === opt.dept!.toLowerCase()
-                      ) || null
-                    : undefined;
                   update({
                     employeeApply: { EmpId: opt.value, Name: opt.label },
-                    ...(matchedDept ? { selectedDepartment: matchedDept } : {}),
+                    selectedDepartment: getEmployeeDepartmentOption(opt.dept, departments),
                   });
                 }
               }}
@@ -740,15 +724,11 @@ export const LeaveDialog: React.FC<LeaveDialogProps> = ({
               Department
             </Typography>
             <SearchableSelect
-              value={selectedDepartment?.value ?? ""}
+              value={employeeDepartment && selectedDepartment?.value != null ? employeeDepartment.value : ""}
               onChange={(e) => {
-                const selectedVal = e.target.value;
-                const opt = departments.find(
-                  (o) => String(o.value) === String(selectedVal)
-                );
-                update({ selectedDepartment: opt || null });
+                update({ selectedDepartment: e.target.value === "" ? null : employeeDepartment });
               }}
-              options={deptOptions}
+              options={employeeDepartment ? [employeeDepartment] : []}
               disabled={isLoading}
               searchPlaceholder="Search department..."
               allOptionLabel="Select Department"

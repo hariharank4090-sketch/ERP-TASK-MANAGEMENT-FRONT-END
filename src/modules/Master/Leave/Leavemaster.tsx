@@ -47,6 +47,7 @@ import {
   fmtDate,
   minutesBetween,
   getLeaveTypeTotal,
+  getEmployeeDepartmentOption,
   getRecordKind,
   spanText,
 } from "./Variables ";
@@ -444,10 +445,10 @@ const LeaveMasterScreen: React.FC<PageProps & { user: User | null }> = ({
   const summaryCards = useMemo(() => {
     const records = isAdmin ? resolvedRecords : myRecords;
     const leaveCount = records.filter((r) => getRecordKind(r) === "Leave").length;
-    const leaveCard = { label: "Leave", value: leaveCount };
-    return isAdmin
-      ? [{ label: "Approved", value: records.filter((r) => r.Status === "Approved").length }, leaveCard]
-      : [leaveCard, { label: "Permission", value: records.length - leaveCount }];
+    return [
+      { label: "Leave", value: leaveCount },
+      { label: "Permission", value: records.length - leaveCount },
+    ];
   }, [isAdmin, resolvedRecords, myRecords]);
 
   const inChargeOtherRecords = useMemo(
@@ -520,30 +521,17 @@ const LeaveMasterScreen: React.FC<PageProps & { user: User | null }> = ({
     const admin = mgrMode(editing);
     const k: RequestKind = editing ? getRecordKind(editing) : kind;
 
-    const defaultOwner = admin
-      ? staffEmployees[0] ?? allEmployees[0] ?? { value: userId, label: userName }
-      : allEmployees.find((e) => Number(e.value) === userId) ?? {
-          value: userId,
-          label: userName,
-        };
-
-    const ownerId = editing ? Number(editing.User_Id) : Number(defaultOwner.value);
-    const ownerObj = allEmployees.find((e) => Number(e.value) === ownerId) ?? defaultOwner;
+    const ownerId = editing ? Number(editing.User_Id) : isAdmin ? null : userId;
+    const ownerObj = allEmployees.find((e) => Number(e.value) === ownerId);
 
     const matchedLeaveType = editing
       ? leaveTypeOptions.find((t) => Number(t.Id) === Number(editing.LeaveType_Id)) ?? null
       : leaveTypeOptions[0] ?? null;
 
-    const targetDeptName = editing?.Department || ownerObj?.dept || "";
-    const matchedDept =
-      departments.find(
-        (d) =>
-          String(d.label).toLowerCase() === targetDeptName.toLowerCase() ||
-          String(d.value).toLowerCase() === targetDeptName.toLowerCase()
-      ) ??
-      (editing?.Department
-        ? { value: editing.Department, label: editing.Department }
-        : departments[0] ?? null);
+    const matchedDept = getEmployeeDepartmentOption(
+      ownerObj?.dept || editing?.Department || (ownerId === userId ? myDept : ""),
+      departments
+    );
 
     const targetIncId = editing
       ? Number(editing.InCharge)
@@ -562,7 +550,8 @@ const LeaveMasterScreen: React.FC<PageProps & { user: User | null }> = ({
       kind: k,
       employeeApply: {
         EmpId: ownerId,
-        Name: ownerObj?.label || `User #${ownerId}`,
+        Name: ownerId === null ? "" : ownerObj?.label || editing?.UserName ||
+          (ownerId === userId ? userName : `User #${ownerId}`),
       },
       fromDate: editing ? dateForInput(editing.FromDate) : today,
       toDate: editing ? dateForInput(editing.ToDate) : today,
@@ -927,13 +916,15 @@ const LeaveMasterScreen: React.FC<PageProps & { user: User | null }> = ({
         {
           value: Number(editingRecord.User_Id),
           label: editingRecord.UserName || empName(editingRecord.User_Id),
+          dept: allEmployees.find((e) => Number(e.value) === Number(editingRecord.User_Id))?.dept ||
+            editingRecord.Department,
         },
       ];
     }
     if (admin) return staffEmployees;
     const self = allEmployees.find((e) => Number(e.value) === userId);
-    return self ? [self] : [{ value: userId, label: userName || `User #${userId}` }];
-  }, [editingRecord, mgrMode, staffEmployees, allEmployees, userId, userName, empName]);
+    return [{ value: userId, label: self?.label || userName || `User #${userId}`, dept: myDept }];
+  }, [editingRecord, mgrMode, staffEmployees, allEmployees, userId, userName, empName, myDept]);
 
   const dialogInChargeOptions = useMemo(() => {
     const selected = formState.selectedInCharge;

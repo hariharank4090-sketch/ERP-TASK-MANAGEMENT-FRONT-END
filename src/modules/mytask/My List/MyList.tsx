@@ -1928,7 +1928,7 @@ const MyList = () => {
             >
               <Box display="flex" flexDirection="column" gap={2} sx={{ pt: 0.5 }}>
                 <FormControl size="small" fullWidth>
-                  <InputLabel id="mylist-employee-filter-label">Employee Name</InputLabel>
+                  <InputLabel shrink id="mylist-employee-filter-label">Employee Name</InputLabel>
                   <SearchableSelect
                     labelId="mylist-employee-filter-label"
                     label="Employee Name"
@@ -1963,7 +1963,7 @@ const MyList = () => {
                 </FormControl>
 
                 <FormControl size="small" fullWidth>
-                  <InputLabel id="mylist-task-filter-label">Task Name</InputLabel>
+                  <InputLabel shrink id="mylist-task-filter-label">Task Name</InputLabel>
                   <SearchableSelect
                     labelId="mylist-task-filter-label"
                     label="Task Name"
@@ -1985,7 +1985,7 @@ const MyList = () => {
                 </FormControl>
 
                 <FormControl size="small" fullWidth>
-                  <InputLabel id="mylist-status-filter-label">Task Status</InputLabel>
+                  <InputLabel shrink id="mylist-status-filter-label">Task Status</InputLabel>
                   <SearchableSelect
                     labelId="mylist-status-filter-label"
                     label="Task Status"

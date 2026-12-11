@@ -25,11 +25,30 @@ const ASSIGNED_RECORDS_KEY = "leave_module_assigned_records_v1";
 
 type LeaveUser = {
   Global_User_ID?: number | string;
+  Local_User_ID?: number | string | null;
+  UserId?: number | string | null;
+  User_Id?: number | string | null;
+  user_id?: number | string | null;
+  Emp_Id?: number | string | null;
+  emp_id?: number | string | null;
+  Employee_Id?: number | string | null;
   Name: string;
   UserTypeId: number | string;
   Department?: string;
   Department_Name?: string;
   Dept?: string;
+};
+
+type EmployeeDepartment = {
+  Emp_Id?: number | string | null;
+  emp_id?: number | string | null;
+  Emp_Name?: string | null;
+  emp_name?: string | null;
+  User_Mgt_Id?: number | string | null;
+  user_mgt_id?: number | string | null;
+  Department?: string | null;
+  department?: string | null;
+  Department_Name?: string | null;
 };
 
 type LeaveExtraMeta = {
@@ -518,13 +537,43 @@ export const getEmployeeDropdown = async (
       return [];
     }
 
+    const employeeResponse = await fetchLink<EmployeeDepartment>({
+      address: "masters/employees",
+      method: "GET",
+    }).catch(() => null);
+    const departmentsByUser = new Map<number, string>();
+    const departmentsByEmployee = new Map<number, string>();
+    const departmentsByName = new Map<string, string>();
+    if (employeeResponse?.success && Array.isArray(employeeResponse.data)) {
+      for (const employee of employeeResponse.data) {
+        const userId = Number(employee.User_Mgt_Id) || Number(employee.user_mgt_id);
+        const employeeId = Number(employee.Emp_Id) || Number(employee.emp_id);
+        const department = [employee.Department, employee.department, employee.Department_Name]
+          .map((value) => String(value ?? "").trim())
+          .find(Boolean) ?? "";
+        const name = String(employee.Emp_Name || employee.emp_name || "").trim().toLowerCase();
+        if (userId > 0 && department) departmentsByUser.set(userId, department);
+        if (employeeId > 0 && department) departmentsByEmployee.set(employeeId, department);
+        if (name) departmentsByName.set(name, departmentsByName.has(name) ? "" : department);
+      }
+    }
+
     return res.data
       .filter((user) => Number(user.Global_User_ID) > 0)
       .map((user) => ({
         value: Number(user.Global_User_ID),
         label: user.Name,
         userTypeId: Number(user.UserTypeId),
-        dept: user.Department ?? user.Department_Name ?? user.Dept ?? "",
+        dept: [user.Emp_Id, user.emp_id, user.Employee_Id]
+          .map((id) => departmentsByEmployee.get(Number(id))).find(Boolean) ||
+          [user.Local_User_ID, user.UserId, user.User_Id, user.user_id]
+            .map((id) => departmentsByUser.get(Number(id))).find(Boolean) ||
+          departmentsByUser.get(Number(user.Global_User_ID)) ||
+          [user.Department, user.Department_Name, user.Dept]
+            .map((department) => String(department ?? "").trim())
+            .find(Boolean) ||
+          departmentsByName.get(String(user.Name ?? "").trim().toLowerCase()) ||
+          "",
       }));
   } catch (e: unknown) {
     console.error("getEmployeeDropdown Error:", e);

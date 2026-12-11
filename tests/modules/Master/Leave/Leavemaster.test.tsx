@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import LeaveMasterPage from '../../../../src/modules/Master/Leave/Leavemaster';
-import { getLeaveList, getAssignedLeaveList, getCachedAssignedRecords } from '../../../../src/modules/Master/Leave/Leavemaster.api';
+import { getLeaveList, getAssignedLeaveList, getCachedAssignedRecords, getEmployeeDropdown, getDepartmentDropdown } from '../../../../src/modules/Master/Leave/Leavemaster.api';
 import { mockUser, renderWithProviders } from '../../../../src/test/test-utils';
 import { getLocalIsoDate, type LeaveRecord } from '../../../../src/modules/Master/Leave/Variables ';
 
@@ -34,8 +34,9 @@ describe('LeaveMasterPage Component', () => {
     await waitFor(() => {
       expect(screen.getByText('All employee records')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /\+ apply/i })).toBeInTheDocument();
-      expect(screen.getByText('Approved', { selector: 'small' })).toBeInTheDocument();
+      expect(screen.queryByText('Approved', { selector: 'small' })).not.toBeInTheDocument();
       expect(screen.getByText('Leave', { selector: 'small' })).toBeInTheDocument();
+      expect(screen.getByText('Permission', { selector: 'small' })).toBeInTheDocument();
       expect(screen.queryByText('Waiting for approval')).not.toBeInTheDocument();
       expect(screen.queryByText('Away today')).not.toBeInTheDocument();
     });
@@ -46,6 +47,29 @@ describe('LeaveMasterPage Component', () => {
       <LeaveMasterPage loading={false} loadingOn={vi.fn()} loadingOff={vi.fn()} />
     );
     await waitFor(() => expect(getLeaveList).toHaveBeenCalledWith({}));
+  });
+
+  it('lists only the department of the employee selected in the leave form', async () => {
+    vi.mocked(getEmployeeDropdown).mockResolvedValueOnce([
+      { value: 25, label: 'Test Employee', userTypeId: 3, dept: 'Sales' },
+      { value: 26, label: 'Second Employee', userTypeId: 3, dept: 'ENG' },
+    ]);
+    vi.mocked(getDepartmentDropdown).mockResolvedValueOnce([
+      { value: 'SALES', label: 'Sales' },
+      { value: 'ENG', label: 'Engineering' },
+    ]);
+    renderWithProviders(
+      <LeaveMasterPage loading={false} loadingOn={vi.fn()} loadingOff={vi.fn()} />
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /\+ apply/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.mouseDown(await dialog.findByText('Select Employee'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Second Employee' }));
+    fireEvent.mouseDown(await dialog.findByText('Engineering'));
+
+    expect(await screen.findByRole('option', { name: 'Engineering' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Sales' })).not.toBeInTheDocument();
   });
 
   it.each([1, 3])('applies the default and selected date ranges for role %i', async (role) => {
