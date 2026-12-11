@@ -25,22 +25,22 @@ describe('TodayPlan CreditListPage Component', () => {
     vi.clearAllMocks();
   });
 
-  it('keeps admin details collapsed until clicked and collapses on menu navigation', () => {
+  it('allows admin details to collapse and expands them on menu navigation', () => {
     function NavigateMenu() {
       const navigate = useNavigate();
       return <button onClick={() => navigate('/another-menu')}>Another menu</button>;
     }
     renderWithProviders(<><NavigateMenu /><CreditListPage /></>);
-    expect(screen.getByRole('button', { name: 'View more' })).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'View less' })).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Another menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View less' }));
     expect(screen.getByRole('button', { name: 'View more' })).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Another menu' }));
+    expect(screen.getByRole('button', { name: 'View less' })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('starts with View more for non-admin users too', () => {
+  it('starts with details expanded for non-admin users too', () => {
     renderWithProviders(<CreditListPage />, { user: { ...mockUser, UserTypeId: 2 } });
-    expect(screen.getByRole('button', { name: 'View more' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'View less' })).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('renders credit list page structure', async () => {

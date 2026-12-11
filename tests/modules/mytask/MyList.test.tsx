@@ -255,7 +255,7 @@ describe("MyList Page (Employee Daily Task Details)", () => {
     });
 
     expect(screen.getByText("Employee Daily Task Details")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Filter Options" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open filter options" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reset Filters" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export Excel" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Export PDF" })).toBeInTheDocument();
@@ -271,7 +271,7 @@ describe("MyList Page (Employee Daily Task Details)", () => {
     });
 
     // Admin selects HARIHARAN (single-select) -> Task Name dropdown shows only HARIHARAN's tasks
-    fireEvent.click(screen.getByRole("button", { name: "Filter Options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open filter options" }));
     fireEvent.mouseDown(screen.getByLabelText("Employee Name"));
     fireEvent.click(await screen.findByRole("option", { name: "HARIHARAN" }));
 
@@ -280,7 +280,8 @@ describe("MyList Page (Employee Daily Task Details)", () => {
     expect(screen.queryByRole("option", { name: "EMPLOYEE ATTENDANCE" })).not.toBeInTheDocument();
     fireEvent.keyDown(document.activeElement || document.body, { key: "Escape" });
 
-    fireEvent.click(screen.getByRole("button", { name: "SEARCH" }));
+    fireEvent.click(screen.getByRole("button", { name: "APPLY" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close filter options" }));
 
     const table = screen.getByTestId("data-table");
     const tbody = table.querySelector("tbody")!;
@@ -335,7 +336,7 @@ describe("MyList Page (Employee Daily Task Details)", () => {
       { timeout: 3000 }
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Filter Options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open filter options" }));
 
     const empSelect = screen.getByLabelText("Employee Name");
     fireEvent.mouseDown(empSelect);
@@ -343,7 +344,8 @@ describe("MyList Page (Employee Daily Task Details)", () => {
     const arunOption = await screen.findByRole("option", { name: "ARUN PANDI" });
     fireEvent.click(arunOption);
 
-    fireEvent.click(screen.getByRole("button", { name: "SEARCH" }));
+    fireEvent.click(screen.getByRole("button", { name: "APPLY" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close filter options" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -489,7 +491,7 @@ describe("MyList Page (Employee Daily Task Details)", () => {
 
     await waitFor(() => {
       expect(within(tbody).getByText("TESTING FROM MASTER")).toBeInTheDocument();
-    });
+    }, { timeout: 3000 });
 
     // Initially admin sees only admin-related task (HARIHARAN), not ARUN PANDI's EMPLOYEE ATTENDANCE
     expect(within(tbody).queryByText("EMPLOYEE ATTENDANCE")).not.toBeInTheDocument();
@@ -499,11 +501,12 @@ describe("MyList Page (Employee Daily Task Details)", () => {
     expect(within(rows[0]).getAllByRole("cell")[2]).not.toHaveTextContent("ARUN PANDI");
 
     // Admin selects ARUN PANDI in filter dialog -> shows ARUN PANDI's related tasks
-    fireEvent.click(screen.getByRole("button", { name: "Filter Options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open filter options" }));
     fireEvent.mouseDown(screen.getByLabelText("Employee Name"));
     const arunOption = await screen.findByRole("option", { name: "ARUN PANDI" });
     fireEvent.click(arunOption);
-    fireEvent.click(screen.getByRole("button", { name: "SEARCH" }));
+    fireEvent.click(screen.getByRole("button", { name: "APPLY" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close filter options" }));
 
     await waitFor(
       () => {

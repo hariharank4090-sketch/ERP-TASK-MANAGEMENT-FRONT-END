@@ -666,6 +666,23 @@ const CreditListPage: React.FC<CreditListPageProps> = ({
     filtered = filtered.filter(
       (plan) => !isScheduleCompletedForNextDate(plan, projectSchedules, todayStr, scopedExecuted)
     );
+    const listedTasks = new Set<string>();
+    filtered = filtered.filter((plan) => {
+      if (!Number(plan.Task_Id)) return true;
+      const key = JSON.stringify([
+        Number(plan.Task_Id),
+        Number(plan.Project_Id) || 0,
+        Number(plan.Sch_Id) || 0,
+        scheduleTicketId(plan),
+        Number(plan.Emp_Id) || 0,
+        plan.Task_Assign_dt ? getDateOnly(plan.Task_Assign_dt) : "",
+        formatTime(plan.Sch_Time),
+        formatTime(plan.EN_Time),
+      ]);
+      if (listedTasks.has(key)) return false;
+      listedTasks.add(key);
+      return true;
+    });
     filtered = [...filtered].sort((a, b) => {
       const startDiff = getTimeInSeconds(a.Sch_Time) - getTimeInSeconds(b.Sch_Time);
       if (startDiff !== 0) return startDiff;

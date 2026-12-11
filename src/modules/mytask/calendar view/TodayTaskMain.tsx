@@ -1417,8 +1417,7 @@ const CreditListPage = () => {
       const candidates: Array<{
         event: EventInput;
         taskDate: string;
-        taskName: string;
-        taskId: string;
+        taskIdentifier: string;
         empId: string;
         displayStartTime: string;
         displayEndTime: string;
@@ -1432,9 +1431,8 @@ const CreditListPage = () => {
 
       for (let index = 0; index < filteredAssigned.length; index++) {
         const task = filteredAssigned[index];
-        const schId = task.Sch_Id != null && task.Sch_Id !== "" && task.Sch_Id !== "0" && task.Sch_Id !== "null"
-          ? String(task.Sch_Id).trim()
-          : "";
+        const rawSchId = String(task.Sch_Id ?? (task as any).sch_id ?? "").trim();
+        const schId = ["0", "null", "undefined"].includes(rawSchId) ? "" : rawSchId;
         const schedule = schId ? scheduleBySchId.get(schId) : null;
         const masterSch = matchesAssignmentSchedule(task, schedule) ? schedule : null;
 
@@ -1481,7 +1479,11 @@ const CreditListPage = () => {
         }
 
         const taskName = String(task.Task_Name || (task as any).taskDetails?.Task_Name || `Task ${task.Task_Id}`).trim();
-        const taskId = String(task.Task_Id ?? (task as any).taskDetails?.Task_Id ?? "").trim();
+        const taskId = String(task.Task_Id ?? (task as any).task_id ?? (task as any).taskDetails?.Task_Id ?? "").trim();
+        const ticketId = scheduleTicketId(task);
+        const taskIdentifier = ticketId
+          ? `ticket:${ticketId}`
+          : taskId || (schId ? `schedule:${schId}` : getTaskAssignmentKey(task, taskDate)) || taskName.toLowerCase();
         const empId = String(task.Emp_Id ?? (task as any).emp_id ?? "").trim();
 
         const eventItem: EventInput = start
@@ -1528,9 +1530,7 @@ const CreditListPage = () => {
         candidates.push({
           event: eventItem,
           taskDate,
-          taskName: taskName.toLowerCase(),
-          taskId: getTaskAssignmentKey(task, taskDate) ??
-            (scheduleTicketId(task) ? `schedule:${task.Sch_Id || scheduleTicketId(task)}` : taskId),
+          taskIdentifier,
           empId,
           displayStartTime,
           displayEndTime,
@@ -1548,8 +1548,7 @@ const CreditListPage = () => {
       const bestCandidateMap = new Map<string, typeof candidates[0]>();
 
       for (const item of candidates) {
-        const taskIdentifier = item.taskId || item.taskName;
-        const sameTaskKey = `${item.empId}_${taskIdentifier}_${item.taskDate}`;
+        const sameTaskKey = `${item.empId}_${item.taskIdentifier}_${item.taskDate}`;
 
         if (!bestCandidateMap.has(sameTaskKey)) {
           bestCandidateMap.set(sameTaskKey, item);

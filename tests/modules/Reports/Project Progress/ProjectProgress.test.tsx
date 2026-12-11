@@ -26,7 +26,7 @@ describe('ProjectProgress Report Component', () => {
     renderWithProviders(<ProjectProgress />);
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /search/i })).toBeInTheDocument();
+      expect(screen.getAllByLabelText('Open filter options', { selector: 'button' }).length).toBeGreaterThan(0);
     });
   });
 });

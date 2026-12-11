@@ -22,7 +22,7 @@ describe('DashboardTopFilterBar Component', () => {
     expect(screen.getByRole('button', { name: /filter options/i })).toBeInTheDocument();
   });
 
-  it('triggers onSearch when search button in dialog is clicked', async () => {
+  it('triggers onSearch when Apply button in dialog is clicked', async () => {
     const user = userEvent.setup();
     const onSearchMock = vi.fn();
 
@@ -35,7 +35,7 @@ describe('DashboardTopFilterBar Component', () => {
       />
     );
 
-    const searchBtn = screen.getByRole('button', { name: /search/i });
+    const searchBtn = screen.getByRole('button', { name: 'APPLY' });
     await user.click(searchBtn);
     expect(onSearchMock).toHaveBeenCalledTimes(1);
   });

@@ -35,7 +35,7 @@ describe('Dashboard All Component', () => {
       return <button onClick={() => updateUser({ Company_Id: 202, DB_Name: 'second_company' })}>Change company</button>;
     }
 
-    renderWithProviders(<><ChangeCompany /><All /></>);
+    renderWithProviders(<><ChangeCompany /><All /></>, { company: null });
     const oldProject = await screen.findByText('Previous company');
     await waitFor(() => expect(oldProject).toBeVisible());
     fireEvent.click(screen.getByRole('button', { name: 'Change company' }));

@@ -62,10 +62,12 @@ const mockExecuted = [
 ];
 
 vi.mock('../../../../src/modules/TodayPlan/todayplan.api', () => ({
+  clearCaches: vi.fn(),
   getEnrichedTodayPlan: vi.fn().mockImplementation(() => Promise.resolve(mockAssigned)),
   getEnrichedWorkMaster: vi.fn().mockImplementation(() => Promise.resolve(mockExecuted)),
   getEmployeeDropdown: vi.fn().mockResolvedValue([{ Emp_Id: 1, Emp_Name: 'John Doe' }]),
   getProjectScheduleMaster: vi.fn().mockResolvedValue([]),
+  getProjectDropdown: vi.fn().mockResolvedValue([]),
   isScheduleCompletedForNextDate: vi.fn().mockReturnValue(false),
 }));
 
@@ -124,7 +126,7 @@ describe('ProjectTaskComparison Report Component', () => {
     });
 
     // Switch view to Week or List or Calendar so group row is visible, or simulate opening modal
-    const filterBtn = screen.getByLabelText('Filter Options');
+    const filterBtn = screen.getByRole('button', { name: 'Open filter options' });
     fireEvent.click(filterBtn);
 
     const viewSelect = screen.getByDisplayValue('Day');
@@ -132,6 +134,7 @@ describe('ProjectTaskComparison Report Component', () => {
 
     const applyBtn = screen.getByRole('button', { name: /apply|search/i });
     fireEvent.click(applyBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Close filter options' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -229,7 +232,7 @@ describe('ProjectTaskComparison Report Component', () => {
     });
 
     // Verify filter by employee to see duration chips/cards
-    const filterBtn = screen.getByLabelText('Filter Options');
+    const filterBtn = screen.getByRole('button', { name: 'Open filter options' });
     fireEvent.click(filterBtn);
 
     const empSelect = screen.getByText('All Employees');
