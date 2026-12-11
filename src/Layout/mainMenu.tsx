@@ -33,8 +33,8 @@ interface MenuItemProps {
 
 const STATIC_TICKETING_MENU: MenuItemProps = {
     title: "Ticketing Tool",
-    // path: "https://ticketing.pukalerp.in/login",
-    path: "https://testticket.pukaltechnologies.in/login",
+    path: "https://ticketing.pukalerp.in/login",
+    // path: "https://testticket.pukaltechnologies.in/login",
     isExternal: true,
 };
 
